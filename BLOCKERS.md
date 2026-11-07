@@ -2,22 +2,17 @@
 
 Things logged per the brief's escalation rules, rather than silently worked around.
 
-## App icon files were missing (worked around, not a true blocker)
+## App icon files were missing (resolved)
 
 The brief says `clearscan-icon/` contains pre-generated app-icon PNGs
 (`app_icon_square_1024.png`, `adaptive_foreground_1024.png`, `adaptive_background_1024.png`,
-plus `_512`/`_192` previews). In the actual repository, that folder was **empty** — just a
-`.gitkeep` file, no PNGs.
+plus `_512`/`_192` previews). In the actual repository, that folder was initially **empty** —
+just a `.gitkeep` file, no PNGs, so a placeholder icon was generated in the meantime (see
+DECISIONS.md).
 
-This isn't one of the brief's named escalation triggers (no paid service, no secret, no
-destructive git op, no Document Scanner dead end), so rather than stall the build I generated a
-simple original placeholder icon set myself (`assets/icon/`) and wired `flutter_launcher_icons`
-to it — see DECISIONS.md. The app currently ships with that placeholder, not the person's
-intended icon.
-
-**Needs the person's input:** if real icon files exist somewhere, drop them into
-`clearscan-icon/` (matching the four filenames above) or directly into `assets/icon/`, and either
-ask for a follow-up pass or run `dart run flutter_launcher_icons` after `flutter pub get`.
+**Resolved**: the real icon files were supplied afterward, copied into `clearscan-icon/` and
+`assets/icon/`, and `flutter_launcher_icons` was rerun. The app now builds with the real icon
+(verified by rebuilding the debug APK and visually checking the generated mipmap).
 
 ## Everything else
 

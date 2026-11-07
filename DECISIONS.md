@@ -21,11 +21,14 @@ Anything not written here or in BLOCKERS.md followed the brief directly.
 
 - `clearscan-icon/` in the repository, which the brief says holds the pre-generated PNGs, was
   **empty** (only a `.gitkeep`) when the build started. Logged in BLOCKERS.md. To avoid shipping
-  an app with the Flutter default icon, I generated a simple original placeholder icon set
-  (`assets/icon/`: a white document-with-checkmark glyph on a deep-blue background, with proper
-  adaptive foreground/background layers) and wired `flutter_launcher_icons` to it. This is a
-  placeholder, not a design decision — swap the files in `assets/icon/` and rerun
-  `dart run flutter_launcher_icons` if real icon files are provided later.
+  an app with the Flutter default icon, a placeholder set was generated and wired through
+  `flutter_launcher_icons` in the meantime.
+- The real icon files were supplied afterward (a purple-gradient background, a white
+  document-scan glyph foreground, and pre-composited preview PNGs) and copied into both
+  `clearscan-icon/` (matching the brief's intended location) and `assets/icon/` (what
+  `pubspec.yaml`'s `flutter_launcher_icons` config actually reads), replacing the placeholder.
+  `dart run flutter_launcher_icons` was rerun and the app rebuilt to confirm the real icon now
+  renders (legacy + adaptive, mipmap-xxxhdpi checked visually).
 
 ## Document Scanner integration (HARD REQUIREMENTS §2)
 
