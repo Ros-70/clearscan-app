@@ -26,6 +26,21 @@ Widget _wrap(Widget child) {
   );
 }
 
+// Screens under test do real async I/O (sqflite via FFI) in initState/build.
+// That I/O resolves on the real event loop, not the fake clock `pumpAndSettle`
+// drives, so every interaction with such a screen must run inside
+// `tester.runAsync` or the indeterminate loading spinner never clears and
+// `pumpAndSettle` times out. See DECISIONS.md.
+Future<void> _pumpAndSettleReal(WidgetTester tester, Widget widget) async {
+  await tester.pumpWidget(widget);
+  // Let any real async I/O kicked off by initState() (a sqflite query, for
+  // instance) actually complete on the real event loop before asking the
+  // fake-clock-driven pumpAndSettle to settle the tree.
+  await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+  await tester.pump();
+  await tester.pumpAndSettle();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpTestEnvironment();
@@ -35,27 +50,24 @@ void main() {
   });
 
   testWidgets('HomeScreen renders empty state without throwing', (tester) async {
-    await tester.pumpWidget(_wrap(const HomeScreen()));
-    await tester.pumpAndSettle();
+    await _pumpAndSettleReal(tester, _wrap(const HomeScreen()));
     expect(find.text('No scans yet'), findsOneWidget);
   });
 
   testWidgets('HomeScreen renders a saved scan tile', (tester) async {
-    await ScanRepository().saveScanSet(ScanSet(
-      id: 'seed-1',
-      name: 'Seeded Scan',
-      mode: ScanMode.document,
-      createdAt: DateTime.now(),
-      recognizedText: 'sample text',
-    ));
-    await tester.pumpWidget(_wrap(const HomeScreen()));
-    await tester.pumpAndSettle();
+    await tester.runAsync(() => ScanRepository().saveScanSet(ScanSet(
+          id: 'seed-1',
+          name: 'Seeded Scan',
+          mode: ScanMode.document,
+          createdAt: DateTime.now(),
+          recognizedText: 'sample text',
+        )));
+    await _pumpAndSettleReal(tester, _wrap(const HomeScreen()));
     expect(find.text('Seeded Scan'), findsOneWidget);
   });
 
   testWidgets('ModePickerScreen renders all three mode cards', (tester) async {
-    await tester.pumpWidget(_wrap(const ModePickerScreen()));
-    await tester.pumpAndSettle();
+    await _pumpAndSettleReal(tester, _wrap(const ModePickerScreen()));
     expect(find.text('Document scan'), findsOneWidget);
     expect(find.text('Business card'), findsOneWidget);
     expect(find.text('Plain photo'), findsOneWidget);
@@ -63,8 +75,7 @@ void main() {
 
   testWidgets('RecognizedTextScreen shows seeded text', (tester) async {
     final session = ScanSession(mode: ScanMode.document, recognizedText: 'Seeded OCR output');
-    await tester.pumpWidget(_wrap(RecognizedTextScreen(session: session)));
-    await tester.pumpAndSettle();
+    await _pumpAndSettleReal(tester, _wrap(RecognizedTextScreen(session: session)));
     expect(find.text('Seeded OCR output'), findsOneWidget);
   });
 
@@ -73,37 +84,33 @@ void main() {
       mode: ScanMode.card,
       cardFields: {'name': 'Jane Doe', 'company': 'Acme', 'phone': '555-1234', 'email': 'jane@acme.com'},
     );
-    await tester.pumpWidget(_wrap(ContactDetailsScreen(session: session)));
-    await tester.pumpAndSettle();
+    await _pumpAndSettleReal(tester, _wrap(ContactDetailsScreen(session: session)));
     expect(find.text('Jane Doe'), findsOneWidget);
     expect(find.text('Acme'), findsOneWidget);
   });
 
   testWidgets('ExportScreen renders export options', (tester) async {
     final session = ScanSession(mode: ScanMode.document, recognizedText: 'text');
-    await tester.pumpWidget(_wrap(ExportScreen(session: session)));
-    await tester.pumpAndSettle();
+    await _pumpAndSettleReal(tester, _wrap(ExportScreen(session: session)));
     expect(find.text('PDF (all pages combined)'), findsOneWidget);
     expect(find.text('JPEG / PNG (one file per page)'), findsOneWidget);
     expect(find.text('Word-compatible document (.rtf)'), findsOneWidget);
   });
 
   testWidgets('ScanDetailScreen renders a seeded card scan', (tester) async {
-    await ScanRepository().saveScanSet(ScanSet(
-      id: 'seed-card',
-      name: 'Seeded Card',
-      mode: ScanMode.card,
-      createdAt: DateTime.now(),
-      cardFields: const CardFields(name: 'Pat Lee', company: 'Lee Co', phone: '1', email: 'p@lee.co'),
-    ));
-    await tester.pumpWidget(_wrap(const ScanDetailScreen(scanSetId: 'seed-card')));
-    await tester.pumpAndSettle();
+    await tester.runAsync(() => ScanRepository().saveScanSet(ScanSet(
+          id: 'seed-card',
+          name: 'Seeded Card',
+          mode: ScanMode.card,
+          createdAt: DateTime.now(),
+          cardFields: const CardFields(name: 'Pat Lee', company: 'Lee Co', phone: '1', email: 'p@lee.co'),
+        )));
+    await _pumpAndSettleReal(tester, _wrap(const ScanDetailScreen(scanSetId: 'seed-card')));
     expect(find.text('Pat Lee'), findsOneWidget);
   });
 
   testWidgets('SettingsScreen renders theme options and guide', (tester) async {
-    await tester.pumpWidget(_wrap(const SettingsScreen()));
-    await tester.pumpAndSettle();
+    await _pumpAndSettleReal(tester, _wrap(const SettingsScreen()));
     expect(find.text('Light'), findsOneWidget);
     expect(find.text('Dark'), findsOneWidget);
     expect(find.textContaining('Google'), findsWidgets);
