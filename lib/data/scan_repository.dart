@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../models/scan_set.dart';
+import '../services/tags.dart';
 import 'database_helper.dart';
 
 /// Owns all reads/writes of scan-set metadata (sqflite) and the page image
@@ -71,5 +72,53 @@ class ScanRepository {
     final db = await _db;
     await db.delete('scan_pages');
     await db.delete('scan_sets');
+  }
+
+  /// All distinct tags across every saved scan, for autocomplete and the
+  /// "group by tag" view.
+  Future<List<String>> allTags() async {
+    final db = await _db;
+    final rows = await db.query('scan_sets', columns: ['tags']);
+    final tags = <String>{};
+    for (final row in rows) {
+      tags.addAll(parseTags(row['tags'] as String? ?? ''));
+    }
+    final list = tags.toList()..sort();
+    return list;
+  }
+
+  Future<void> updateTags(String scanSetId, List<String> tags) async {
+    final db = await _db;
+    await db.update(
+      'scan_sets',
+      {'tags': formatTags(tags)},
+      where: 'id = ?',
+      whereArgs: [scanSetId],
+    );
+  }
+
+  Future<void> updateRecognizedText(String scanSetId, String text) async {
+    final db = await _db;
+    await db.update(
+      'scan_sets',
+      {'recognizedText': text},
+      where: 'id = ?',
+      whereArgs: [scanSetId],
+    );
+  }
+
+  Future<void> updateCardFields(String scanSetId, CardFields fields) async {
+    final db = await _db;
+    await db.update(
+      'scan_sets',
+      {
+        'cardName': fields.name,
+        'cardCompany': fields.company,
+        'cardPhone': fields.phone,
+        'cardEmail': fields.email,
+      },
+      where: 'id = ?',
+      whereArgs: [scanSetId],
+    );
   }
 }

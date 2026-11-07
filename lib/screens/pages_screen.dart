@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/scan_session.dart';
 import '../services/ocr_service.dart';
+import 'adjust_screen.dart';
 import 'capture_screen.dart';
 import 'recognized_text_screen.dart';
 
@@ -63,9 +64,21 @@ class _PagesScreenState extends State<PagesScreen> {
                 return Stack(
                   children: [
                     Positioned.fill(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.file(File(pages[index]), fit: BoxFit.cover),
+                      child: GestureDetector(
+                        onTap: () async {
+                          final path = pages[index];
+                          final changed = await Navigator.of(context).push<bool>(
+                            MaterialPageRoute(builder: (_) => AdjustScreen(imagePath: path)),
+                          );
+                          if (changed == true) {
+                            PaintingBinding.instance.imageCache.evict(FileImage(File(path)));
+                            if (mounted) setState(() {});
+                          }
+                        },
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.file(File(pages[index]), fit: BoxFit.cover),
+                        ),
                       ),
                     ),
                     Positioned(

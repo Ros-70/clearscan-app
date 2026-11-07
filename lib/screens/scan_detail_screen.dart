@@ -7,6 +7,8 @@ import '../data/scan_repository.dart';
 import '../models/scan_mode.dart';
 import '../models/scan_set.dart';
 import '../services/export_service.dart';
+import '../widgets/tag_editor.dart';
+import 'adjust_screen.dart';
 
 class ScanDetailScreen extends StatefulWidget {
   final String scanSetId;
@@ -22,10 +24,27 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
   bool _loading = true;
   bool _exporting = false;
 
+  TextEditingController? _textController;
+  TextEditingController? _nameController;
+  TextEditingController? _companyController;
+  TextEditingController? _phoneController;
+  TextEditingController? _emailController;
+  bool _dirty = false;
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _textController?.dispose();
+    _nameController?.dispose();
+    _companyController?.dispose();
+    _phoneController?.dispose();
+    _emailController?.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -34,6 +53,12 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
     setState(() {
       _scan = scan;
       _loading = false;
+      _dirty = false;
+      _textController = TextEditingController(text: scan?.recognizedText ?? '');
+      _nameController = TextEditingController(text: scan?.cardFields?.name ?? '');
+      _companyController = TextEditingController(text: scan?.cardFields?.company ?? '');
+      _phoneController = TextEditingController(text: scan?.cardFields?.phone ?? '');
+      _emailController = TextEditingController(text: scan?.cardFields?.email ?? '');
     });
   }
 
@@ -66,6 +91,37 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
     await Share.shareXFiles([XFile(pdf.path)]);
   }
 
+  Future<void> _saveEdits() async {
+    final scan = _scan;
+    if (scan == null) return;
+    if (scan.mode == ScanMode.card) {
+      await _repo.updateCardFields(
+        scan.id,
+        CardFields(
+          name: _nameController!.text,
+          company: _companyController!.text,
+          phone: _phoneController!.text,
+          email: _emailController!.text,
+        ),
+      );
+    } else {
+      await _repo.updateRecognizedText(scan.id, _textController!.text);
+    }
+    if (!mounted) return;
+    setState(() => _dirty = false);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved')));
+  }
+
+  Future<void> _openAdjust(String path) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => AdjustScreen(imagePath: path)),
+    );
+    if (changed == true) {
+      PaintingBinding.instance.imageCache.evict(FileImage(File(path)));
+      if (mounted) setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scan = _scan;
@@ -73,6 +129,8 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
       appBar: AppBar(
         title: Text(scan?.name ?? 'Scan'),
         actions: [
+          if (_dirty)
+            IconButton(icon: const Icon(Icons.save_outlined), tooltip: 'Save changes', onPressed: _saveEdits),
           IconButton(icon: const Icon(Icons.delete_outline), onPressed: _loading ? null : _delete),
         ],
       ),
@@ -91,23 +149,41 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
                           itemCount: scan.pages.length,
                           separatorBuilder: (_, __) => const SizedBox(width: 8),
                           itemBuilder: (context, i) {
-                            final file = File(scan.pages[i].imagePath);
-                            return ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: file.existsSync()
-                                  ? Image.file(file, width: 120, fit: BoxFit.cover)
-                                  : Container(width: 120, color: Colors.grey.shade300),
+                            final path = scan.pages[i].imagePath;
+                            final file = File(path);
+                            return GestureDetector(
+                              onTap: () => _openAdjust(path),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: file.existsSync()
+                                    ? Image.file(file, width: 120, fit: BoxFit.cover)
+                                    : Container(width: 120, color: Colors.grey.shade300),
+                              ),
                             );
                           },
                         ),
                       ),
+                    if (scan.pages.isNotEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text('Tap a page to adjust it', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                      ),
                     const SizedBox(height: 16),
-                    if (scan.mode == ScanMode.card && scan.cardFields != null) ..._cardDetails(scan.cardFields!),
+                    TagEditor(
+                      initialTags: scan.tags,
+                      onChanged: (tags) => _repo.updateTags(scan.id, tags),
+                    ),
+                    const SizedBox(height: 16),
+                    if (scan.mode == ScanMode.card) ..._cardFieldsEditor(),
                     if (scan.mode != ScanMode.card) ...[
                       const Text('Recognized text', style: TextStyle(fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
-                      SelectableText(
-                        scan.recognizedText.isEmpty ? '(No text recognized)' : scan.recognizedText,
+                      TextField(
+                        controller: _textController,
+                        maxLines: null,
+                        minLines: 4,
+                        decoration: const InputDecoration(border: OutlineInputBorder()),
+                        onChanged: (_) => setState(() => _dirty = true),
                       ),
                     ],
                   ],
@@ -117,32 +193,44 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: FilledButton(
-                  onPressed: _exporting ? null : _exportAgain,
-                  child: _exporting ? const CircularProgressIndicator() : const Text('Export again'),
+                child: Row(
+                  children: [
+                    if (_dirty)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: OutlinedButton(onPressed: _saveEdits, child: const Text('Save')),
+                        ),
+                      ),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _exporting ? null : _exportAgain,
+                        child: _exporting ? const CircularProgressIndicator() : const Text('Export again'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
     );
   }
 
-  List<Widget> _cardDetails(CardFields fields) {
+  List<Widget> _cardFieldsEditor() {
     return [
-      _detailRow('Name', fields.name),
-      _detailRow('Company', fields.company),
-      _detailRow('Phone', fields.phone),
-      _detailRow('Email', fields.email),
+      _editableRow('Name', _nameController!),
+      _editableRow('Company', _companyController!),
+      _editableRow('Phone', _phoneController!),
+      _editableRow('Email', _emailController!),
     ];
   }
 
-  Widget _detailRow(String label, String value) {
+  Widget _editableRow(String label, TextEditingController controller) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          SizedBox(width: 90, child: Text(label, style: const TextStyle(color: Colors.grey))),
-          Expanded(child: Text(value.isEmpty ? '—' : value)),
-        ],
+      child: TextField(
+        controller: controller,
+        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        onChanged: (_) => setState(() => _dirty = true),
       ),
     );
   }

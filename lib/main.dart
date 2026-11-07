@@ -38,6 +38,12 @@ class _ClearScanAppState extends State<ClearScanApp> {
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,
             home: const HomeScreen(),
+            // Android 15+ (and some OEM skins, including OxygenOS) render
+            // edge-to-edge by default, so content can sit behind the
+            // gesture/nav bar unless explicitly inset. AppBars already
+            // handle the top inset themselves, so only add the bottom one
+            // here, once, for every screen in the app.
+            builder: (context, child) => SafeArea(top: false, child: child!),
           );
         },
       ),

@@ -1,3 +1,4 @@
+import '../services/tags.dart';
 import 'scan_mode.dart';
 
 class ScanPage {
@@ -64,6 +65,7 @@ class ScanSet {
   final String recognizedText;
   final CardFields? cardFields;
   final List<ScanPage> pages;
+  final List<String> tags;
 
   ScanSet({
     required this.id,
@@ -73,6 +75,7 @@ class ScanSet {
     this.recognizedText = '',
     this.cardFields,
     this.pages = const [],
+    this.tags = const [],
   });
 
   ScanSet copyWith({
@@ -80,6 +83,7 @@ class ScanSet {
     String? recognizedText,
     CardFields? cardFields,
     List<ScanPage>? pages,
+    List<String>? tags,
   }) {
     return ScanSet(
       id: id,
@@ -89,6 +93,7 @@ class ScanSet {
       recognizedText: recognizedText ?? this.recognizedText,
       cardFields: cardFields ?? this.cardFields,
       pages: pages ?? this.pages,
+      tags: tags ?? this.tags,
     );
   }
 
@@ -102,6 +107,7 @@ class ScanSet {
         'cardCompany': cardFields?.company,
         'cardPhone': cardFields?.phone,
         'cardEmail': cardFields?.email,
+        'tags': formatTags(tags),
       };
 
   factory ScanSet.fromMap(Map<String, Object?> map, {List<ScanPage> pages = const []}) {
@@ -114,6 +120,7 @@ class ScanSet {
       recognizedText: map['recognizedText'] as String? ?? '',
       cardFields: mode == ScanMode.card ? CardFields.fromMap(map) : null,
       pages: pages,
+      tags: parseTags(map['tags'] as String? ?? ''),
     );
   }
 }

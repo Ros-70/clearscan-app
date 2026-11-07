@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 
@@ -7,6 +8,8 @@ import '../models/scan_mode.dart';
 import '../models/scan_session.dart';
 import '../models/scan_set.dart';
 import '../services/export_service.dart';
+import '../services/folder_storage_channel.dart';
+import '../widgets/tag_editor.dart';
 import 'home_screen.dart';
 
 class ExportScreen extends StatefulWidget {
@@ -23,11 +26,17 @@ class _ExportScreenState extends State<ExportScreen> {
   bool _wantImages = false;
   bool _wantWord = false;
   bool _saving = false;
+  List<String> _tags = [];
+  String? _folderName;
+  bool _alsoSaveToFolder = true;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: _defaultName());
+    FolderStorageChannel().getSavedFolderDisplayName().then((name) {
+      if (mounted) setState(() => _folderName = name);
+    });
   }
 
   String _defaultName() {
@@ -61,6 +70,7 @@ class _ExportScreenState extends State<ExportScreen> {
               email: session.cardFields['email'] ?? '',
             )
           : null,
+      tags: _tags,
       pages: [
         for (var i = 0; i < session.pageImagePaths.length; i++)
           ScanPage(scanSetId: '', imagePath: session.pageImagePaths[i], pageOrder: i),
@@ -82,6 +92,20 @@ class _ExportScreenState extends State<ExportScreen> {
     if (_wantWord) {
       final f = await exporter.exportWordCompatible(scanSet);
       filesToShare.add(f.path);
+    }
+
+    if (_folderName != null && _alsoSaveToFolder) {
+      final folder = FolderStorageChannel();
+      for (final path in filesToShare) {
+        final mime = switch (p.extension(path).toLowerCase()) {
+          '.pdf' => 'application/pdf',
+          '.jpg' || '.jpeg' => 'image/jpeg',
+          '.png' => 'image/png',
+          '.rtf' => 'application/rtf',
+          _ => 'application/octet-stream',
+        };
+        await folder.writeToSavedFolder(sourcePath: path, fileName: p.basename(path), mimeType: mime);
+      }
     }
 
     if (!mounted) return;
@@ -127,6 +151,15 @@ class _ExportScreenState extends State<ExportScreen> {
                   value: _wantWord,
                   onChanged: (v) => setState(() => _wantWord = v ?? false),
                 ),
+                if (_folderName != null)
+                  CheckboxListTile(
+                    title: Text('Also save a copy to "$_folderName"'),
+                    subtitle: const Text('Your chosen export folder — change it in Settings.'),
+                    value: _alsoSaveToFolder,
+                    onChanged: (v) => setState(() => _alsoSaveToFolder = v ?? false),
+                  ),
+                const SizedBox(height: 16),
+                TagEditor(initialTags: _tags, onChanged: (tags) => _tags = tags),
                 const SizedBox(height: 16),
                 const Text(
                   'Scanning works fully offline after the one-time setup described in Settings → Guide.',

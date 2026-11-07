@@ -92,4 +92,48 @@ void main() {
     final list = await repo.listScanSets();
     expect(list.first.id, 'newer');
   });
+
+  test('tags survive a round trip and allTags/updateTags work', () async {
+    final scanSet = ScanSet(
+      id: 'scan-tags',
+      name: 'Tagged',
+      mode: ScanMode.photo,
+      createdAt: DateTime.now(),
+      tags: const ['Receipts', 'Taxes'],
+    );
+    await repo.saveScanSet(scanSet);
+
+    final reloaded = await repo.getScanSet('scan-tags');
+    expect(reloaded!.tags, ['receipts', 'taxes']);
+
+    expect(await repo.allTags(), ['receipts', 'taxes']);
+
+    await repo.updateTags('scan-tags', ['2024']);
+    final afterUpdate = await repo.getScanSet('scan-tags');
+    expect(afterUpdate!.tags, ['2024']);
+  });
+
+  test('updateRecognizedText and updateCardFields persist edits', () async {
+    await repo.saveScanSet(ScanSet(
+      id: 'edit-text',
+      name: 'Doc',
+      mode: ScanMode.document,
+      createdAt: DateTime.now(),
+      recognizedText: 'original',
+    ));
+    await repo.updateRecognizedText('edit-text', 'edited text');
+    expect((await repo.getScanSet('edit-text'))!.recognizedText, 'edited text');
+
+    await repo.saveScanSet(ScanSet(
+      id: 'edit-card',
+      name: 'Card',
+      mode: ScanMode.card,
+      createdAt: DateTime.now(),
+      cardFields: const CardFields(name: 'A', company: 'B', phone: 'C', email: 'D'),
+    ));
+    await repo.updateCardFields('edit-card', const CardFields(name: 'Z', company: 'Y', phone: 'X', email: 'W'));
+    final card = await repo.getScanSet('edit-card');
+    expect(card!.cardFields!.name, 'Z');
+    expect(card.cardFields!.email, 'W');
+  });
 }

@@ -44,4 +44,7 @@ dependencies {
     // Google's Document Scanner UI (ML Kit). No stable (non-beta) release exists
     // as of writing; see DECISIONS.md.
     implementation "com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1"
+    // DocumentFile wraps the Storage Access Framework tree/document URIs
+    // used by the folder-picker/export-to-folder feature.
+    implementation "androidx.documentfile:documentfile:1.0.1"
 }
