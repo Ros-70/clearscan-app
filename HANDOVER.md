@@ -39,6 +39,17 @@ natively in Flutter for Android, from the `clearscan-v1_0.html` UX prototype.
 - **CI** (`.github/workflows/build.yml`): pub get → `flutter analyze --fatal-infos` → `flutter
   test` → `flutter build apk --debug` → upload the APK as a workflow artifact.
 
+## Verified in this environment
+
+- `flutter analyze`: clean, no issues.
+- `flutter test`: all 18 tests pass (business-card extraction, DB round-trip, widget smoke tests).
+- `flutter build apk --debug`: succeeds; merged manifest carries only `CAMERA` and `INTERNET` as
+  user-facing permissions (see DECISIONS.md).
+- This was all done without a device/emulator — there was none available in this build
+  environment, so nothing involving the real camera, the Document Scanner activity, real OCR
+  output, or actual network/airplane-mode behavior has been exercised. That's the real device
+  check list below.
+
 ## What's left / what to check on a real device
 
 These are exactly the things the brief calls out as untestable in CI — they need a real Android

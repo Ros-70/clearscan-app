@@ -107,6 +107,16 @@ Anything not written here or in BLOCKERS.md followed the brief directly.
   Scanner integration was not blocked (see above), so the manual-cropping fallback — the only
   place that math would be used — was never implemented. Nothing in the shipped app calls it.
 
+## Permissions
+
+- The `camera` plugin's own Android manifest unconditionally requests `RECORD_AUDIO`,
+  `WRITE_EXTERNAL_STORAGE`, and `READ_EXTERNAL_STORAGE` (for its video-recording support), which
+  this app never uses — Photo mode only calls `takePicture()`. Stripped these via
+  `tools:node="remove"` in `android/app/src/main/AndroidManifest.xml` so the merged manifest only
+  carries `CAMERA` and `INTERNET` (plus a harmless, app-scoped
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` and `ACCESS_NETWORK_STATE` that AndroidX/plugins add
+  automatically and aren't user-facing permissions).
+
 ## CI
 
 - `flutter analyze --fatal-infos`: fails the build on *any* analyzer finding, info-level included.
