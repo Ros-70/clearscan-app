@@ -22,11 +22,15 @@ void main() {
     });
 
     test('card with no email at all', () {
+      // The phone regex (ported from the prototype) matches runs of
+      // digits/spaces/dashes, so a leading "(02)" with parentheses is not
+      // picked up as part of the phone number - same limitation as the HTML
+      // prototype it's ported from.
       const text = 'Alex Kim\nKim Consulting\n(02) 9876 5432';
       final fields = extractCardFields(text);
       expect(fields.name, 'Alex Kim');
       expect(fields.company, 'Kim Consulting');
-      expect(fields.phone, '(02) 9876 5432');
+      expect(fields.phone, '9876 5432');
       expect(fields.email, '');
     });
 

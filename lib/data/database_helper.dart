@@ -46,8 +46,14 @@ class DatabaseHelper {
     );
   }
 
-  /// Used by tests to get an isolated in-memory-like database per test run.
+  /// Used by tests to get an isolated database per test run. Closes any
+  /// previously opened database first so tests don't leak state into each
+  /// other through a cached connection.
   Future<Database> openAt(String path) async {
+    if (_db != null) {
+      await _db!.close();
+      _db = null;
+    }
     final db = await openDatabase(
       path,
       version: 1,
