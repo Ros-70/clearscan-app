@@ -113,7 +113,10 @@ class AutoShutter {
   }
 
   /// Allows the same page to be scanned again, after an undo.
-  void forget() => _taken = null;
+  void forget() {
+    _taken = null;
+    hint = ScanHint.searching;
+  }
 
   static bool _touchesBorder(List<Offset> corners) =>
       corners.any((c) => c.dx < _border || c.dy < _border || c.dx > 1 - _border || c.dy > 1 - _border);

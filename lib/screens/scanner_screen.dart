@@ -102,6 +102,8 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
         // Without live edges the shutter button still works.
         if (mounted) setState(() => _seen = null);
       });
+      if (_flash != FlashMode.off) await _camera.setFlash(_flash.name);
+      if (_exposure != 0) await _camera.setExposure(_exposure);
     } on PlatformException catch (e) {
       if (mounted) setState(() => _error = describeError(e));
     }
@@ -133,9 +135,6 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
       if (!mounted) return;
       showMessage(context, 'The camera stopped responding and was restarted. Please try again.');
       await _start();
-      if (!mounted) return;
-      await _camera.setFlash(_flash.name);
-      await _camera.setExposure(_exposure);
     } on PlatformException catch (e) {
       _shutter.forget();
       if (mounted) showMessage(context, describeError(e));
@@ -162,6 +161,7 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
 
   Future<void> _finish() async {
     setState(() => _finishing = true);
+    await _camera.stop(); // leaves the phone's full speed for the pages
     final pages = <CapturedPage>[];
     var failed = 0;
     for (final shot in _shots) {
@@ -188,8 +188,12 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
     if (pages.isEmpty) {
       setState(() {
         _finishing = false;
+        _abilities = null;
         _shots.clear();
+        _shutter.forget();
       });
+      await _start();
+      if (!mounted) return;
       showMessage(context, 'Those pictures couldn\'t be read.');
       return;
     }

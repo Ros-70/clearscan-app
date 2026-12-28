@@ -15,6 +15,7 @@ class FakeScanner {
   final calls = <String>[];
   bool allowed = true;
   bool stalled = false;
+  bool unreadable = false;
   double confidence = 0.9;
   int photos = 0;
   late final String picture;
@@ -35,6 +36,7 @@ class FakeScanner {
     });
     messenger.setMockMethodCallHandler(const MethodChannel('com.skeptonic.clearscan/pages'), (call) async {
       calls.add(call.method);
+      if (unreadable && call.method == 'scan') throw PlatformException(code: 'FAILED');
       if (call.method == 'pickImages') return ['/a.jpg', '/b.jpg'];
       if (call.method == 'crop') return picture;
       return {'photo': picture, 'page': picture, 'corners': _corners(0.1), 'confidence': confidence};
@@ -159,6 +161,19 @@ void main() {
     await tester.pump();
     expect(scanner.calls, contains('setFlash torch'));
     expect(scanner.calls.last, startsWith('setExposure'));
+  });
+
+  testWidgets('if nothing could be read, the camera comes back', (tester) async {
+    await open(tester, prepare: (s) => s.unreadable = true);
+    await scanner.frames(tester, 12);
+    await tester.tap(find.text('Done (1)'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('couldn\'t be read'), findsOneWidget);
+    expect(scanner.calls, containsAllInOrder(['start', 'stop', 'start']));
+    expect(find.text('Point the camera at a page'), findsOneWidget);
+    expect(result, isNull);
   });
 
   testWidgets('a stalled camera is restarted', (tester) async {
