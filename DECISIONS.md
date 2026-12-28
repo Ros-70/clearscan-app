@@ -22,7 +22,23 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
 - The network marks page and corners on a thumbnail. `PageGeometry.kt` then fits four straight edges and
   sharpens them on the full photo. Live frames get one quick look; a taken photo gets eight, including
   a closer second pass.
-- Results: final model still training; to be filled in.
+- Results, running the app's own Kotlin code over real phone photos from an independent data set. The
+  second set was looked at once, at the end:
+
+  | | Development set (112) | Final test (48) |
+  |---|---|---|
+  | Outline clearly wrong (overlap under 90%) | 1 | 1 |
+  | Typical corner error, of the picture's size | 0.9% | 1.0% |
+  | DocAligner (published models), clearly wrong | 14 at best | not run |
+
+  Loose sheets and receipts do best; books, where "the page" is debatable, do worst. A4 sheets came out
+  at A4 proportions in 28 of 28 photos (using hand-marked corners).
+- The app knows when it is unsure. Below 0.8 confidence the user checks the corners; both final-test
+  pages that were off by more than 5% fell below it. In 300 everyday photos, 5% passed 0.7 (needed for
+  automatic capture), most of them of prints, posters or framed pictures.
+- Cut-off pages are never photographed automatically: 0 of 27 in the test, with a 1% border margin.
+- The test photos are licensed for non-commercial use: used for measuring only, never for training, and
+  not in the repo.
 - **As little fiddling as possible:** the photo is taken by itself once a page has been clear, whole
   and still for 0.7 seconds; it then waits for the next page. Pages come out in their true proportions (A4,
   Letter and card sizes snap exactly), turned upright by their text, with shadows removed. The user

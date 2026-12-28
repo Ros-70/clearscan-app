@@ -39,12 +39,15 @@ Flutter 3.27.1, Android SDK 35, JDK 17 or 21.
   upload is refused ("Transport backend 'cct' is not registered").
 - Handwriting accuracy, on a computer with the same model files: see DECISIONS.md.
   `HandwritingRecognizer.kt` itself was also run there: about 0.3 seconds a line.
-- The emulator has no Google Play services, so the document scanner itself was not exercised there.
+- Page finder: measured on real phone photos on a computer, with the app's own code. See DECISIONS.md.
+- Scanner in the emulator, with a photo of a receipt as its camera: live picture shows upright, the page
+  is found and the shutter fires by itself.
 
 ## Needs a real phone
 
 1. Handwriting on your own notes: how accurate, and how long per page.
 2. Plain photo: flash, exposure, zoom and tap-to-focus visibly work.
-3. Document scan with several pages, then again in airplane mode.
+3. Hands-free scan of several pages: is the outline quick, does it wait for each page turn, are the
+   crops right? Then again in airplane mode.
 4. Save to a folder, and open the PDF and Word files elsewhere.
 5. Add to phone contacts from a business card.

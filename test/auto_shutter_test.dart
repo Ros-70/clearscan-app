@@ -68,8 +68,10 @@ void main() {
     expect(shutter.hint, ScanHint.searching);
     expect(feed(20, page(size: 0.3)), isFalse);
     expect(shutter.hint, ScanHint.closer);
-    expect(feed(20, page(left: 0, size: 0.8)), isFalse);
-    expect(shutter.hint, ScanHint.wholePage);
+    for (final confidence in [0.9, 0.5]) {
+      expect(feed(20, page(left: 0.006, size: 0.8), confidence: confidence), isFalse);
+      expect(shutter.hint, ScanHint.wholePage);
+    }
   });
 
   test('a tilted page whose first corner flips between frames is still steady', () {

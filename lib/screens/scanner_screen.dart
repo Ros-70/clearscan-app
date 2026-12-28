@@ -23,7 +23,10 @@ class ScannerScreen extends StatefulWidget {
 }
 
 /// Below this, the user is shown the edges to confirm before saving.
-const _sureEnough = 0.5;
+const _sureEnough = 0.8;
+
+/// Longest wait for a photo.
+const _patience = Duration(seconds: 12);
 
 class _Shot {
   final Future<CapturedPage> page;
@@ -95,7 +98,7 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
         return;
       }
       setState(() => _abilities = abilities);
-      _sightings = _camera.sightings.listen(_onSighting, onError: (Object e) {
+      _sightings ??= _camera.sightings.listen(_onSighting, onError: (Object e) {
         // Without live edges the shutter button still works.
         if (mounted) setState(() => _seen = null);
       });
@@ -117,13 +120,22 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
     setState(() => _capturing = true);
     _shutter.taken(seen?.corners, seen?.time ?? 0);
     try {
-      final photo = await _camera.capture();
+      final photo = await _camera.capture().timeout(_patience);
       HapticFeedback.mediumImpact();
       final shot = _Shot(_scanner.scan(photo));
       shot.page.whenComplete(() {
         if (mounted) setState(() {});
       }).ignore();
       if (mounted) setState(() => _shots.add(shot));
+    } on TimeoutException {
+      // A stalled camera never recovers by itself, so open it afresh.
+      _shutter.forget();
+      if (!mounted) return;
+      showMessage(context, 'The camera stopped responding and was restarted. Please try again.');
+      await _start();
+      if (!mounted) return;
+      await _camera.setFlash(_flash.name);
+      await _camera.setExposure(_exposure);
     } on PlatformException catch (e) {
       _shutter.forget();
       if (mounted) showMessage(context, describeError(e));

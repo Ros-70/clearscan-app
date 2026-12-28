@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:clearscan/screens/crop_screen.dart';
@@ -13,6 +14,7 @@ import 'test_support.dart';
 class FakeScanner {
   final calls = <String>[];
   bool allowed = true;
+  bool stalled = false;
   double confidence = 0.9;
   int photos = 0;
   late final String picture;
@@ -27,7 +29,7 @@ class FakeScanner {
       return switch (call.method) {
         'requestPermission' || 'hasPermission' => allowed,
         'start' => {'texture': 1, 'quarterTurns': 1, 'hasFlash': true, 'minExposure': -2.0, 'maxExposure': 2.0},
-        'capture' => '/photo${++photos}.jpg',
+        'capture' => stalled ? await Completer<String>().future : '/photo${++photos}.jpg',
         _ => null,
       };
     });
@@ -157,6 +159,20 @@ void main() {
     await tester.pump();
     expect(scanner.calls, contains('setFlash torch'));
     expect(scanner.calls.last, startsWith('setExposure'));
+  });
+
+  testWidgets('a stalled camera is restarted', (tester) async {
+    await open(tester, prepare: (s) => s.stalled = true);
+    await tester.tap(find.text('Torch'));
+    await scanner.frames(tester, 12);
+    scanner.stalled = false;
+    await tester.pump(const Duration(seconds: 13));
+    await tester.pump();
+    expect(find.textContaining('was restarted'), findsOneWidget);
+    expect(scanner.calls.where((c) => c == 'start'), hasLength(2));
+    expect(scanner.calls.where((c) => c == 'setFlash torch'), hasLength(2));
+    await scanner.frames(tester, 12);
+    expect(scanner.photos, 1);
   });
 
   testWidgets('without camera permission it says what to do', (tester) async {

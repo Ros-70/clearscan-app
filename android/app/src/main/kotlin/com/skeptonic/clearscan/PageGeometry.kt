@@ -34,9 +34,17 @@ object PageGeometry {
 
     /** @param mask how likely each cell is page; @param heat how likely it is a corner. */
     fun fit(mask: FloatArray, heat: FloatArray, w: Int, h: Int): FoundPage? {
-        val page = largestBlob(mask, w, h) ?: return null
+        val usual = fit(mask, heat, w, h, 0.5f)
+        // Something beside the page can look faintly like more page; insisting on
+        // near certainty leaves it out.
+        val strict = fit(mask, heat, w, h, 0.85f)
+        return if (usual == null || strict != null && strict.confidence > usual.confidence + 0.03) strict else usual
+    }
+
+    private fun fit(mask: FloatArray, heat: FloatArray, w: Int, h: Int, level: Float): FoundPage? {
+        val page = largestBlob(mask, w, h, level) ?: return null
         val rough = reduceToFour(hull(page, w, h), w, h) ?: return null
-        val edge = outline(mask, page, w, h)
+        val edge = outline(mask, page, w, h, level)
         val lines = List(4) { sideLine(rough[it], rough[(it + 1) % 4], edge) ?: return null }
         val support = ArrayList<Double>()
         val corners = List(4) {
@@ -67,12 +75,12 @@ object PageGeometry {
         return FoundPage(DoubleArray(8) { (if (it % 2 == 0) (ordered[it / 2].x + 0.5) / w else (ordered[it / 2].y + 0.5) / h) }, confidence)
     }
 
-    private fun largestBlob(mask: FloatArray, w: Int, h: Int): BooleanArray? {
+    private fun largestBlob(mask: FloatArray, w: Int, h: Int, level: Float): BooleanArray? {
         val seen = BooleanArray(w * h)
         val stack = IntArray(w * h)
         var best: IntArray? = null
         for (start in mask.indices) {
-            if (seen[start] || mask[start] <= 0.5f) continue
+            if (seen[start] || mask[start] <= level) continue
             var top = 0
             val cells = ArrayList<Int>()
             stack[top++] = start
@@ -82,7 +90,7 @@ object PageGeometry {
                 cells.add(i)
                 val x = i % w
                 fun visit(n: Int) {
-                    if (!seen[n] && mask[n] > 0.5f) {
+                    if (!seen[n] && mask[n] > level) {
                         seen[n] = true
                         stack[top++] = n
                     }
@@ -158,8 +166,8 @@ object PageGeometry {
         return (a.x < m && b.x < m) || (a.y < m && b.y < m) || (a.x > w - 1 - m && b.x > w - 1 - m) || (a.y > h - 1 - m && b.y > h - 1 - m)
     }
 
-    /** Points between cells where the page's likelihood crosses one half. */
-    private fun outline(mask: FloatArray, page: BooleanArray, w: Int, h: Int): List<P> {
+    /** Points between cells where the page's likelihood crosses [level]. */
+    private fun outline(mask: FloatArray, page: BooleanArray, w: Int, h: Int, level: Float): List<P> {
         val points = ArrayList<P>()
         for (y in 0 until h) for (x in 0 until w) {
             val i = y * w + x
@@ -169,8 +177,8 @@ object PageGeometry {
                 val ny = y + dy
                 if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
                 val other = mask[ny * w + nx]
-                if (other > 0.5f) continue
-                val t = (mask[i] - 0.5) / max(1e-6f, mask[i] - other)
+                if (other > level) continue
+                val t = (mask[i] - level).toDouble() / max(1e-6f, mask[i] - other)
                 points.add(P(x + dx * t, y + dy * t))
             }
         }

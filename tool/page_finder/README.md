@@ -21,4 +21,7 @@ because the scene was drawn. About one scene in six is a real video frame instea
     python train.py page l 85 24 0.0025 p1,p2
     python export.py page l model.onnx
 
+`p1` was drawn before open books and part-shaded pages were added to `scenes.py`, so redoing it gives a
+slightly different mix. Expect a similar model, not an identical one.
+
 Needs PyTorch, timm, OpenCV, pyarrow, onnx and onnxruntime. No graphics card needed.

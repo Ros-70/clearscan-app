@@ -29,7 +29,13 @@ enum ScanHint {
 /// It waits for a page that is clear, whole and still, and after each photo it
 /// waits for that page to go away so the same one isn't scanned twice.
 class AutoShutter {
-  static const minConfidence = 0.55;
+  static const minConfidence = 0.7;
+
+  /// Enough to say "fit the page in" when it runs out of view.
+  static const _perhaps = 0.4;
+
+  /// Corners of a page that is cut off are found just inside the border.
+  static const _border = 0.01;
   static const _steadyFor = 700; // ms
   static const _steadyMovement = 0.012; // of the picture's size
   static const _newPageMovement = 0.08;
@@ -58,7 +64,8 @@ class AutoShutter {
       _anchor = null;
       // A single missed frame is noise; several mean the page has gone.
       if (++_missing >= 4) _taken = null;
-      hint = _taken == null ? ScanHint.searching : ScanHint.next;
+      final cutOff = corners != null && frame.confidence >= _perhaps && _touchesBorder(corners);
+      hint = _taken != null ? ScanHint.next : (cutOff ? ScanHint.wholePage : ScanHint.searching);
       return false;
     }
     _missing = 0;
@@ -72,7 +79,7 @@ class AutoShutter {
       }
       _taken = null;
     }
-    if (corners.any((c) => c.dx < 0.004 || c.dy < 0.004 || c.dx > 0.996 || c.dy > 0.996)) {
+    if (_touchesBorder(corners)) {
       _anchor = null;
       hint = ScanHint.wholePage;
       return false;
@@ -107,6 +114,9 @@ class AutoShutter {
 
   /// Allows the same page to be scanned again, after an undo.
   void forget() => _taken = null;
+
+  static bool _touchesBorder(List<Offset> corners) =>
+      corners.any((c) => c.dx < _border || c.dy < _border || c.dx > 1 - _border || c.dy > 1 - _border);
 
   static double _distance(List<Offset> a, List<Offset> b) {
     // The "first" corner can flip between frames for a page at 45 degrees.
