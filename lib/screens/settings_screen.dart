@@ -147,10 +147,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'Scans are also kept out of Google\'s cloud backup.'
           ),
           (
-            Icons.download_outlined,
+            Icons.info_outline,
             'One exception, outside the app',
-            'Edge detection belongs to Google Play services, a separate part of your phone. It downloads the scanner '
-                'once, the first time you use it, and may update it. After that, scanning works in airplane mode.'
+            'Document and Business card scans use a scanner that belongs to Google Play services, which can go online. '
+                'Google says your pages are processed on the phone and never sent to it, but usage statistics are. '
+                'It also downloads and updates the scanner. Plain photo doesn\'t use it at all.'
           ),
         ]),
         const SectionTitle('Guide'),

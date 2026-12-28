@@ -13,8 +13,10 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
   Android versions can throw if a library schedules network-dependent work without it.
 - Google cloud backup is switched off (`allowBackup=false` plus extraction rules); it would have
   uploaded scans.
-- **What the app can't control:** Play services itself downloads and updates the scanner module.
-  Settings → Privacy says so.
+- **What the app can't control:** Document and Business card modes run Google's scanner inside Play
+  services, which has internet access. Google's ML Kit terms say images and results stay on the device
+  while usage metrics are sent. We can't enforce or verify that; Settings → Privacy says so. Plain
+  photo mode, text recognition and everything after capture run only inside ClearScan.
 - Side effect: `flutter run` hot reload needs a network socket and doesn't work. Accepted.
 
 ## Text recognition
