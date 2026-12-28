@@ -30,9 +30,11 @@ Flutter 3.27.1, Android SDK 35, JDK 17 or 21.
   finding, and every screen, including at double text size. The camera screen runs against a simulated
   camera that checks the controls are visible and reach it.
 - In an Android 11 emulator, using the release build: starts with no internet permission and no
-  crash, moves a version 1.0 page out of the cache, opens a scan, reads text. ML Kit's statistics
+  crash, moves a version 1.0 page out of the cache, opens a scan, reads printed-mode text, shows the
+  camera controls, takes a photo and saves it. ML Kit's statistics
   upload is refused ("Transport backend 'cct' is not registered").
 - Handwriting accuracy, on a computer with the same model files: see DECISIONS.md.
+  `HandwritingRecognizer.kt` itself was also run there: about 0.3 seconds a line.
 - The emulator has no Google Play services, so the document scanner itself was not exercised there.
 
 ## Needs a real phone

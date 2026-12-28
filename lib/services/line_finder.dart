@@ -119,7 +119,7 @@ class _Ink {
         }
       }
       final h = bottom - top + 1, w = right - left + 1;
-      final edge = h > height * 0.25 || (w > width * 0.6 && h > height * 0.1);
+      final edge = h > math.max(height * 0.25, width * 0.2) || (w > width * 0.6 && h > height * 0.1);
       if (blob.length < 12 || edge) {
         for (final p in blob) {
           on[p] = 0;

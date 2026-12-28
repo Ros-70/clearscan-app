@@ -54,6 +54,11 @@ void main() {
     });
   }
 
+  test('a strip holding one line is not mistaken for a page edge', () {
+    final strip = img.copyCrop(page(lines: 1), x: 0, y: 190, width: 1400, height: 100);
+    expect(findLinesSync(img.encodeJpg(strip))!.lines, hasLength(1));
+  });
+
   test('a blank page has no lines, and junk is not a page', () {
     expect(findLinesSync(img.encodeJpg(page(lines: 0)))!.lines, isEmpty);
     expect(findLinesSync(img.encodeJpg(page(lines: 0)).sublist(0, 20)), isNull);

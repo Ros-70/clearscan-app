@@ -27,6 +27,8 @@ class HandwritingRecognizer(private val context: Context) : AutoCloseable {
     private fun session(name: String): OrtSession {
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+            // Let idle threads sleep instead of busy-waiting: kinder to the battery.
+            addConfigEntry("session.intra_op.allow_spinning", "0")
         }
         // Stored uncompressed (see build.gradle), so it maps straight from the
         // APK instead of being copied into the app's limited heap.
@@ -115,8 +117,13 @@ class HandwritingRecognizer(private val context: Context) : AutoCloseable {
     }
 
     /** The model can get stuck repeating itself on smudges and blank paper. */
-    private fun isLooping(tokens: List<Long>, next: Long): Boolean =
-        tokens.size >= 6 && tokens.takeLast(5).all { it == next }
+    private fun isLooping(tokens: List<Long>, next: Long): Boolean {
+        val all = tokens + next
+        return (1..4).any { size ->
+            val repeats = if (size == 1) 6 else 4
+            all.size > size * repeats && all.takeLast(size * repeats).chunked(size).distinct().size == 1
+        }
+    }
 
     override fun close() {
         encoder.close()
