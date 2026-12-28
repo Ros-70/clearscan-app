@@ -19,7 +19,7 @@ n = Net(big, False)
 n.load_state_dict(torch.load(f"{P}/{tag}.pt"))
 n.eval()
 torch.onnx.export(
-    E(n),
+    E(n).eval(),
     torch.rand(1, 3, 320, 256) * 255,
     out,
     input_names=["image"],
@@ -31,5 +31,5 @@ import onnxruntime as o, numpy as np
 
 x = np.random.rand(1, 3, 320, 256).astype("f") * 255
 a = o.InferenceSession(out).run(None, {"image": x})[0]
-b = E(n)(torch.from_numpy(x)).detach().numpy()
+b = E(n).eval()(torch.from_numpy(x)).detach().numpy()
 print("diff", abs(a - b).max())
