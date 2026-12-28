@@ -32,7 +32,7 @@ class _Shot {
   final Future<CapturedPage> page;
   CapturedPage? done;
   _Shot(this.page) {
-    page.then((p) => done = p, onError: (_) {});
+    page.then<void>((p) => done = p).ignore();
   }
 
   void discard() => page.then((p) => p.deleteFiles()).ignore();
