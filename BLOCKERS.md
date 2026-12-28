@@ -1,12 +1,17 @@
 # Needs your input
 
-## A permanent signing key (recommended before relying on the app)
+## Add the permanent signing key
 
-Android only installs an update over the old version if both carry the same signature. The build
-re-uses one automatically generated key, but GitHub deletes it if no build runs for 7 days. After
-that, installing a new version means uninstalling the old one, **which deletes your scans**.
+The build is ready for it: add two GitHub Actions secrets and the next build uses them.
 
-The brief forbids creating or committing a signing key without you, so this is left for you to decide.
+| Secret | Value |
+|---|---|
+| `SIGNING_KEY_BASE64` | the `.pfx` / `.p12` key file, base64-encoded |
+| `SIGNING_KEY_PASSWORD` | its password |
+
+The owner creates the key on their own computer, so nobody else ever holds it. **Losing the key or
+password means future versions can't update the installed app**, so keep two backups. Until the
+secrets exist, builds use a temporary key that GitHub deletes after 7 days without a build.
 
 ## Resolved
 

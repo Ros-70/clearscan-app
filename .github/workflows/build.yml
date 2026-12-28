@@ -42,16 +42,26 @@ jobs:
           path: /home/runner/.android/debug.keystore
           key: debug-signing-key-v1
 
-      - run: flutter build apk --release --target-platform android-arm64
+      # The owner's permanent key, from the repository's Actions secrets. If only
+      # one of the two is set, or the password is wrong, the build stops.
+      - name: Load the permanent signing key
+        env:
+          KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
+          PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: bash tool/load_signing_key.sh
+
+      - name: Build
+        env:
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: flutter build apk --release --target-platform android-arm64
 
       - name: Show which key signed the app
         run: |
-          test -f "$ANDROID_USER_HOME/debug.keystore"
           tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           "${tools}apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
 
       - name: Keep the debug signing key
-        if: steps.key.outputs.cache-hit != 'true'
+        if: env.SIGNING_KEY_FILE == '' && steps.key.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: /home/runner/.android/debug.keystore
@@ -63,6 +73,10 @@ jobs:
           "$aapt2" dump permissions build/app/outputs/flutter-apk/app-release.apk | tee permissions.txt
           grep -q 'android.permission.CAMERA' permissions.txt
           ! grep -q 'android.permission.INTERNET' permissions.txt
+
+      - name: Remove the signing key from this machine
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.p12"
 
       - uses: actions/upload-artifact@v4
         with:

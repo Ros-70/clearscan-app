@@ -43,3 +43,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Signing keys must never be committed
+*.pfx
+*.p12
+*.jks
+*.keystore

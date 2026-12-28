@@ -78,11 +78,11 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
 
 ## Building
 
-- **Release build signed with the auto-generated debug key.** The brief asked for a debug build, but
-  those are slow and rely on a network service. No keystore is created by us or committed.
-- CI keeps that key in the Actions cache so updates install over the previous version. GitHub drops
-  caches unused for 7 days; after that the next APK has a new key and the old app must be uninstalled
-  first. A permanent fix needs a real signing key (see BLOCKERS.md).
+- **Release build, not debug.** The brief asked for a debug build, but
+  those are slow and rely on a network service. No key is ever committed.
+- The owner's permanent key is loaded from GitHub Actions secrets (`tool/load_signing_key.sh`) and
+  deleted from the build machine afterwards. Until it's set up, CI falls back to a debug key kept in the
+  Actions cache, which GitHub drops after 7 days without use. See BLOCKERS.md.
 - Code shrinking is off: it saves little here and can break ML Kit and ONNX Runtime at run time.
 - arm64 only, which covers phones from about 2017 on.
 - Gradle 8.9 / AGP 8.3.2 / Kotlin 1.9.24, for compatibility with current JDKs.

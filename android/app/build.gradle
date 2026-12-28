@@ -40,11 +40,24 @@ android {
         }
     }
 
+    // The owner's permanent key reaches CI through GitHub secrets, never the
+    // repository. Without it (e.g. a local build) the debug key is used.
+    def ownerKey = System.getenv("SIGNING_KEY_FILE")
+    signingConfigs {
+        if (ownerKey) {
+            owner {
+                storeFile = file(ownerKey)
+                storeType = "pkcs12"
+                storePassword = System.getenv("SIGNING_KEY_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Signed with the machine's auto-generated debug key: no keystore
-            // is ever created for, or committed to, this project.
-            signingConfig = signingConfigs.debug
+            signingConfig = ownerKey ? signingConfigs.owner : signingConfigs.debug
             minifyEnabled = false
             shrinkResources = false
         }
