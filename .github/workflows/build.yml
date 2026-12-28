@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Where the Android build tools look for, and create, the debug key.
+      ANDROID_USER_HOME: /home/runner/.android
     steps:
       - uses: actions/checkout@v4
 
@@ -36,16 +39,22 @@ jobs:
         id: key
         uses: actions/cache/restore@v4
         with:
-          path: ~/.android/debug.keystore
+          path: /home/runner/.android/debug.keystore
           key: debug-signing-key-v1
 
       - run: flutter build apk --release --target-platform android-arm64
+
+      - name: Show which key signed the app
+        run: |
+          test -f "$ANDROID_USER_HOME/debug.keystore"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "${tools}apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
 
       - name: Keep the debug signing key
         if: steps.key.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: ~/.android/debug.keystore
+          path: /home/runner/.android/debug.keystore
           key: debug-signing-key-v1
 
       - name: Check the app cannot go online
