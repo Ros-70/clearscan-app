@@ -1,29 +1,69 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Holds the one piece of app-wide state that needs to persist and be
-/// observed from multiple screens: the light/dark theme choice.
-class AppState extends ChangeNotifier {
-  static const _themeKey = 'theme_mode';
+enum LibraryView {
+  list('List', Icons.view_agenda_outlined),
+  grid('Grid', Icons.grid_view_outlined),
+  details('Details', Icons.view_headline);
 
+  const LibraryView(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+enum LibrarySort {
+  newest('Newest first'),
+  oldest('Oldest first'),
+  name('Name');
+
+  const LibrarySort(this.label);
+  final String label;
+}
+
+/// Remembered preferences observed from more than one place.
+class AppState extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
+  LibraryView _view = LibraryView.list;
+  LibrarySort _sort = LibrarySort.newest;
+  bool _groupByTag = false;
+
   ThemeMode get themeMode => _themeMode;
+  LibraryView get view => _view;
+  LibrarySort get sort => _sort;
+  bool get groupByTag => _groupByTag;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    final stored = prefs.getString(_themeKey);
-    _themeMode = switch (stored) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
-    };
+    _themeMode = ThemeMode.values.asNameMap()[prefs.getString('theme_mode')] ?? _themeMode;
+    _view = LibraryView.values.asNameMap()[prefs.getString('library_view')] ?? _view;
+    _sort = LibrarySort.values.asNameMap()[prefs.getString('library_sort')] ?? _sort;
+    _groupByTag = prefs.getBool('library_group') ?? _groupByTag;
     notifyListeners();
   }
 
-  Future<void> setThemeMode(ThemeMode mode) async {
-    _themeMode = mode;
+  Future<void> _save(String key, String value) async {
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_themeKey, mode.name);
+    await (await SharedPreferences.getInstance()).setString(key, value);
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) {
+    _themeMode = mode;
+    return _save('theme_mode', mode.name);
+  }
+
+  Future<void> setView(LibraryView view) {
+    _view = view;
+    return _save('library_view', view.name);
+  }
+
+  Future<void> setSort(LibrarySort sort) {
+    _sort = sort;
+    return _save('library_sort', sort.name);
+  }
+
+  Future<void> setGroupByTag(bool value) async {
+    _groupByTag = value;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('library_group', value);
   }
 }

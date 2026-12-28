@@ -28,10 +28,4 @@ void main() {
       expect(formatTags([]), '');
     });
   });
-
-  group('parseTagInput', () {
-    test('behaves the same as parseTags for user-typed text', () {
-      expect(parseTagInput('Work, 2024'), ['2024', 'work']);
-    });
-  });
 }

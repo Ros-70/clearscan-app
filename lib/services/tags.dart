@@ -16,7 +16,3 @@ List<String> parseTags(String stored) {
 }
 
 String formatTags(Iterable<String> tags) => parseTags(tags.join(',')).join(',');
-
-/// Splits free-form user input ("Taxes, 2024,  Receipts") into a normalized
-/// tag list, same rules as [parseTags].
-List<String> parseTagInput(String input) => parseTags(input);

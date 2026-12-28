@@ -1,16 +1,7 @@
-# clearscan
+# ClearScan
 
-A new Flutter project.
+A private document, business card and photo scanner for Android. It has no internet permission.
 
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- [HANDOVER.md](HANDOVER.md): layout, how to build, what's been checked
+- [DECISIONS.md](DECISIONS.md): why it works the way it does
+- [BLOCKERS.md](BLOCKERS.md): what needs the owner's input

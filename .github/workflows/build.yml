@@ -15,6 +15,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+          cache: gradle
 
       - uses: subosito/flutter-action@v2
         with:
@@ -22,20 +23,39 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Install dependencies
-        run: flutter pub get
+      - run: flutter pub get
 
-      - name: Analyze
-        run: flutter analyze --fatal-infos
+      - run: flutter analyze --fatal-infos
 
-      - name: Run tests
-        run: flutter test
+      - run: flutter test
 
-      - name: Build debug APK
-        run: flutter build apk --debug
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      # Android only installs an update over an existing app if both were signed
+      # with the same key. Keeping the auto-generated debug key between runs
+      # means updating doesn't require uninstalling (which deletes all scans).
+      - name: Reuse the debug signing key
+        id: key
+        uses: actions/cache/restore@v4
         with:
-          name: clearscan-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: ~/.android/debug.keystore
+          key: debug-signing-key-v1
+
+      - run: flutter build apk --release --target-platform android-arm64
+
+      - name: Keep the debug signing key
+        if: steps.key.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-signing-key-v1
+
+      - name: Check the app cannot go online
+        run: |
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
+          "$aapt2" dump permissions build/app/outputs/flutter-apk/app-release.apk | tee permissions.txt
+          grep -q 'android.permission.CAMERA' permissions.txt
+          ! grep -q 'android.permission.INTERNET' permissions.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clearscan-apk
+          path: build/app/outputs/flutter-apk/app-release.apk

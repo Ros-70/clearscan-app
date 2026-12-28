@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../data/scan_repository.dart';
-import '../services/folder_storage_channel.dart';
-import '../services/scanner_channel.dart';
+import '../services/native.dart';
+import '../widgets/common.dart';
+
+const appVersion = '1.1.0';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -14,261 +17,188 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-enum _ScannerTestState { idle, testing, success, failure }
-
 class _SettingsScreenState extends State<SettingsScreen> {
-  final _folderChannel = FolderStorageChannel();
+  final _folder = ExportFolder();
+  final _scanner = DocumentScanner();
   String? _folderName;
-  bool _loadingFolder = true;
-
-  _ScannerTestState _scannerTestState = _ScannerTestState.idle;
-  String? _scannerTestDetail;
-  DateTime? _scannerTestedAt;
+  DateTime? _scannerWorked;
+  String? _scannerError;
+  bool _testing = false;
 
   @override
   void initState() {
     super.initState();
-    _loadFolder();
+    _load();
   }
 
-  Future<void> _loadFolder() async {
-    final name = await _folderChannel.getSavedFolderDisplayName();
+  Future<void> _load() async {
+    final worked = await _scanner.lastWorked();
+    String? folder;
+    try {
+      folder = await _folder.displayName();
+    } on PlatformException {
+      // Shown as "not chosen", which is what needs fixing anyway.
+    }
     if (!mounted) return;
     setState(() {
-      _folderName = name;
-      _loadingFolder = false;
+      _scannerWorked = worked;
+      _folderName = folder;
     });
   }
 
   Future<void> _chooseFolder() async {
-    final name = await _folderChannel.pickAndSaveFolder();
-    if (!mounted) return;
-    if (name != null) {
-      setState(() => _folderName = name);
+    try {
+      await _folder.choose();
+    } on PlatformException catch (e) {
+      if (mounted) showMessage(context, describeError(e));
     }
-  }
-
-  Future<void> _clearFolder() async {
-    await _folderChannel.clearSavedFolder();
-    if (!mounted) return;
-    setState(() => _folderName = null);
+    await _load();
   }
 
   Future<void> _testScanner() async {
     setState(() {
-      _scannerTestState = _ScannerTestState.testing;
-      _scannerTestDetail = null;
+      _testing = true;
+      _scannerError = null;
     });
     try {
-      // pageLimit 1 keeps the real scanner UI brief; the test only needs to
-      // confirm it launches and returns, not that a page gets captured —
-      // cancelling it counts as a pass.
-      await DocumentScannerChannel().scan(pageLimit: 1);
-      if (!mounted) return;
-      setState(() {
-        _scannerTestState = _ScannerTestState.success;
-        _scannerTestedAt = DateTime.now();
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _scannerTestState = _ScannerTestState.failure;
-        _scannerTestDetail = e.toString();
-        _scannerTestedAt = DateTime.now();
-      });
+      // Opening it is the test; backing out counts as success.
+      await _scanner.scan(pageLimit: 1);
+    } on PlatformException catch (e) {
+      _scannerError = describeError(e);
     }
+    if (!mounted) return;
+    setState(() => _testing = false);
+    await _load();
   }
 
-  Future<void> _eraseAll(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Erase all scans?'),
-        content: const Text(
-          'This permanently deletes every saved scan and its pages from this device. This cannot be undone.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Erase all')),
-        ],
-      ),
+  Future<void> _eraseAll() async {
+    final ok = await confirm(
+      context,
+      title: 'Erase all scans?',
+      message: 'Every scan in ClearScan will be permanently deleted. Files you exported to other folders are kept.',
+      action: 'Erase all',
     );
-    if (confirmed == true) {
-      await ScanRepository().eraseAll();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('All scans erased')),
-        );
-      }
-    }
+    if (!ok) return;
+    await ScanRepository().eraseAll();
+    if (mounted) showMessage(context, 'All scans erased');
   }
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
+    final state = context.watch<AppState>();
+    final colors = Theme.of(context).colorScheme;
+    final (icon, color, status) = _scannerError != null
+        ? (Icons.error_outline, colors.error, _scannerError!)
+        : _scannerWorked != null
+            ? (
+                Icons.check_circle_outline,
+                colors.primary,
+                'Working. Last opened ${DateFormat.yMMMd().add_jm().format(_scannerWorked!)}'
+              )
+            : (Icons.help_outline, colors.onSurfaceVariant, 'Not used yet. Test it to check.');
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text('Appearance', style: TextStyle(fontWeight: FontWeight.bold)),
-          RadioListTile<ThemeMode>(
-            title: const Text('Light'),
-            value: ThemeMode.light,
-            groupValue: appState.themeMode,
-            onChanged: (v) => appState.setThemeMode(v!),
-          ),
-          RadioListTile<ThemeMode>(
-            title: const Text('Dark'),
-            value: ThemeMode.dark,
-            groupValue: appState.themeMode,
-            onChanged: (v) => appState.setThemeMode(v!),
-          ),
-          RadioListTile<ThemeMode>(
-            title: const Text('Match system'),
-            value: ThemeMode.system,
-            groupValue: appState.themeMode,
-            onChanged: (v) => appState.setThemeMode(v!),
-          ),
-          const Divider(height: 32),
-          const Text('Export folder', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          const Text(
-            'Optionally choose a folder on your phone to also save a copy of every export to, '
-            'in addition to ClearScan\'s own library.',
-            style: TextStyle(color: Colors.grey, fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.folder_outlined),
-            title: Text(_loadingFolder ? 'Loading…' : (_folderName ?? 'Not set')),
-            trailing: Wrap(
-              spacing: 4,
-              children: [
-                if (_folderName != null)
-                  IconButton(icon: const Icon(Icons.close), tooltip: 'Clear', onPressed: _clearFolder),
-                TextButton(
-                  onPressed: _chooseFolder,
-                  child: Text(_folderName == null ? 'Choose' : 'Change'),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 32),
-          const Text('Document Scanner status', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          _scannerStatusCard(),
-          const Divider(height: 32),
-          const Text('Guide', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          const _GuideCard(),
-          const Divider(height: 32),
-          const Text('Data', style: TextStyle(fontWeight: FontWeight.bold)),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Erase all scans'),
-            subtitle: const Text('Deletes every saved scan and its pages from this device.'),
-            trailing: const Icon(Icons.delete_forever_outlined),
-            onTap: () => _eraseAll(context),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _scannerStatusCard() {
-    final (icon, color, label) = switch (_scannerTestState) {
-      _ScannerTestState.idle => (Icons.help_outline, Colors.grey, 'Not tested yet'),
-      _ScannerTestState.testing => (Icons.hourglass_top, Colors.grey, 'Testing…'),
-      _ScannerTestState.success => (Icons.check_circle, Colors.green, 'Scanner is wired up and reachable'),
-      _ScannerTestState.failure => (Icons.error_outline, Colors.red, 'Scanner failed to launch'),
-    };
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: color),
-                const SizedBox(width: 8),
-                Expanded(child: Text(label)),
-              ],
-            ),
-            if (_scannerTestedAt != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Last checked ${DateFormat.yMMMd().add_jm().format(_scannerTestedAt!)}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey),
-                ),
-              ),
-            if (_scannerTestDetail != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(_scannerTestDetail!, style: const TextStyle(fontSize: 11, color: Colors.red)),
-              ),
-            const SizedBox(height: 12),
-            const Text(
-              'This briefly launches the real Google scanner — cancel it once it opens, '
-              'that\'s enough to confirm the integration works.',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: _scannerTestState == _ScannerTestState.testing ? null : _testScanner,
-              child: const Text('Test Document Scanner'),
-            ),
+      body: ListView(padding: pagePadding(context), children: [
+        const SectionTitle('Appearance'),
+        SegmentedButton<ThemeMode>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: ThemeMode.system, label: Text('Automatic')),
+            ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+            ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
           ],
+          selected: {state.themeMode},
+          onSelectionChanged: (s) => state.setThemeMode(s.single),
         ),
-      ),
+        const SectionTitle('Export folder'),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: Text(_folderName ?? 'Not chosen'),
+            subtitle: const Text('Where "Save to folder" puts your files'),
+            trailing: _folderName == null
+                ? null
+                : IconButton(
+                    tooltip: 'Forget this folder',
+                    icon: const Icon(Icons.close),
+                    onPressed: () async {
+                      await _folder.clear();
+                      await _load();
+                    },
+                  ),
+            onTap: _chooseFolder,
+          ),
+        ),
+        const SectionTitle('Google document scanner'),
+        Card(
+          child: ListTile(
+            leading: Icon(icon, color: color),
+            title: Text(status),
+            subtitle: const Text('Tests by opening it. Just go back when it appears.'),
+            trailing: TextButton(onPressed: _testing ? null : _testScanner, child: const Text('Test')),
+          ),
+        ),
+        const SectionTitle('Privacy'),
+        const _InfoCard([
+          (
+            Icons.wifi_off,
+            'ClearScan can\'t go online',
+            'It has no internet permission, so Android blocks any connection it tries to make. '
+                'Scans are also kept out of Google\'s cloud backup.'
+          ),
+          (
+            Icons.download_outlined,
+            'One exception, outside the app',
+            'Edge detection belongs to Google Play services, a separate part of your phone. It downloads the scanner '
+                'once, the first time you use it, and may update it. After that, scanning works in airplane mode.'
+          ),
+        ]),
+        const SectionTitle('Guide'),
+        const _InfoCard([
+          (Icons.touch_app_outlined, 'Edit a page', 'Open a scan and tap a page to zoom, adjust, reorder or delete it.'),
+          (
+            Icons.draw_outlined,
+            'Handwriting',
+            'Text is first read as print. For handwriting, open the scan and choose Read again as Handwriting. '
+                'It expects English, and works best with dark ink on plain paper.'
+          ),
+          (Icons.label_outline, 'Tags', 'Add tags to a scan, then filter or group by them in the library.'),
+          (Icons.more_horiz, 'Quick actions', 'Press and hold a scan in the library to rename, export or delete it.'),
+        ]),
+        const SectionTitle('Data'),
+        Card(
+          child: ListTile(
+            leading: Icon(Icons.delete_forever_outlined, color: colors.error),
+            title: Text('Erase all scans', style: TextStyle(color: colors.error)),
+            onTap: _eraseAll,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: TextButton(
+            onPressed: () => showLicensePage(context: context, applicationName: 'ClearScan', applicationVersion: appVersion),
+            child: const Text('ClearScan $appVersion · Licences'),
+          ),
+        ),
+      ]),
     );
   }
 }
 
-class _GuideCard extends StatelessWidget {
-  const _GuideCard();
+class _InfoCard extends StatelessWidget {
+  final List<(IconData, String, String)> items;
+  const _InfoCard(this.items);
 
   @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            Text(
-              'Document scan and Business card modes use Google\'s own on-device '
-              'document-scanning engine for edge detection and cropping. The first '
-              'time you use either mode, your device needs an internet connection '
-              'so Google Play Services can download that scanning engine — this '
-              'happens once. After that first successful scan, scanning and text '
-              'recognition both work with no internet connection at all, including '
-              'in airplane mode.',
+  Widget build(BuildContext context) => Card(
+        child: Column(children: [
+          for (final (icon, title, text) in items)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              leading: Icon(icon),
+              title: Text(title),
+              subtitle: Text(text),
             ),
-            SizedBox(height: 12),
-            Text(
-              'Text recognition is built into the app itself and never needs a '
-              'download — it works offline from the very first scan.',
-            ),
-            SizedBox(height: 12),
-            Text(
-              'ClearScan sends no other network traffic: no accounts, no analytics, '
-              'no ads. If you want to be certain no further network use ever '
-              'happens, you can restrict the app\'s data access entirely from '
-              'Settings → Apps → ClearScan → Mobile data & Wi-Fi.',
-            ),
-            SizedBox(height: 12),
-            Text(
-              'All scans are stored only on this device. There is no account and '
-              'nothing is uploaded anywhere.',
-              style: TextStyle(color: Colors.grey),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+        ]),
+      );
 }

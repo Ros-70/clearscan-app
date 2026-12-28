@@ -3,106 +3,81 @@ import 'package:flutter/material.dart';
 import '../data/scan_repository.dart';
 import '../services/tags.dart';
 
-/// Chip-based tag editor: shows the current tags as removable chips, a text
-/// field to add new ones (comma or enter to commit), and tappable
-/// suggestions drawn from every tag already used elsewhere in the Library.
-class TagEditor extends StatefulWidget {
-  final List<String> initialTags;
+/// Tags as removable chips plus an "Add tag" chip that opens a small dialog
+/// with suggestions from the rest of the library.
+class TagEditor extends StatelessWidget {
+  final List<String> tags;
   final ValueChanged<List<String>> onChanged;
+  const TagEditor({super.key, required this.tags, required this.onChanged});
 
-  const TagEditor({super.key, required this.initialTags, required this.onChanged});
+  Future<void> _add(BuildContext context) async {
+    final known = await ScanRepository().allTags();
+    if (!context.mounted) return;
+    final added = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => _AddTagDialog(suggestions: known.where((t) => !tags.contains(t)).toList()),
+    );
+    if (added != null && added.isNotEmpty) onChanged({...tags, ...added}.toList()..sort());
+  }
 
   @override
-  State<TagEditor> createState() => _TagEditorState();
+  Widget build(BuildContext context) => Wrap(
+        spacing: 8,
+        children: [
+          for (final tag in tags)
+            InputChip(
+              label: Text(tag),
+              deleteButtonTooltipMessage: 'Remove tag',
+              onDeleted: () => onChanged([...tags]..remove(tag)),
+            ),
+          ActionChip(avatar: const Icon(Icons.add, size: 18), label: const Text('Add tag'), onPressed: () => _add(context)),
+        ],
+      );
 }
 
-class _TagEditorState extends State<TagEditor> {
-  late List<String> _tags;
-  final _controller = TextEditingController();
-  List<String> _suggestions = [];
+class _AddTagDialog extends StatefulWidget {
+  final List<String> suggestions;
+  const _AddTagDialog({required this.suggestions});
 
   @override
-  void initState() {
-    super.initState();
-    _tags = List.of(widget.initialTags);
-    ScanRepository().allTags().then((tags) {
-      if (mounted) setState(() => _suggestions = tags);
-    });
-  }
+  State<_AddTagDialog> createState() => _AddTagDialogState();
+}
+
+class _AddTagDialogState extends State<_AddTagDialog> {
+  final _input = TextEditingController();
 
   @override
   void dispose() {
-    _controller.dispose();
+    _input.dispose();
     super.dispose();
   }
 
-  void _commitInput() {
-    final newTags = parseTagInput(_controller.text);
-    if (newTags.isEmpty) return;
-    setState(() {
-      _tags = {..._tags, ...newTags}.toList()..sort();
-      _controller.clear();
-    });
-    widget.onChanged(_tags);
-  }
-
-  void _removeTag(String tag) {
-    setState(() => _tags.remove(tag));
-    widget.onChanged(_tags);
-  }
-
-  void _addSuggestion(String tag) {
-    if (_tags.contains(tag)) return;
-    setState(() => _tags = {..._tags, tag}.toList()..sort());
-    widget.onChanged(_tags);
-  }
+  void _submit() => Navigator.pop(context, parseTags(_input.text));
 
   @override
-  Widget build(BuildContext context) {
-    final remainingSuggestions = _suggestions.where((t) => !_tags.contains(t)).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (_tags.isNotEmpty)
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: _tags
-                .map((t) => Chip(
-                      label: Text(t),
-                      onDeleted: () => _removeTag(t),
-                    ))
-                .toList(),
-          ),
-        if (_tags.isNotEmpty) const SizedBox(height: 8),
-        TextField(
-          controller: _controller,
-          decoration: const InputDecoration(
-            labelText: 'Add tags',
-            hintText: 'e.g. receipts, taxes, 2024',
-            border: OutlineInputBorder(),
-          ),
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _commitInput(),
-          onChanged: (value) {
-            if (value.endsWith(',')) _commitInput();
-          },
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Add tags'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(
+              controller: _input,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'receipts, taxes', helperText: 'Separate several with commas'),
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+            ),
+            if (widget.suggestions.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Wrap(spacing: 8, children: [
+                for (final tag in widget.suggestions)
+                  ActionChip(label: Text(tag), onPressed: () => Navigator.pop(context, [tag])),
+              ]),
+            ],
+          ]),
         ),
-        if (remainingSuggestions.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: remainingSuggestions
-                .map((t) => ActionChip(
-                      label: Text(t),
-                      avatar: const Icon(Icons.add, size: 16),
-                      onPressed: () => _addSuggestion(t),
-                    ))
-                .toList(),
-          ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: _submit, child: const Text('Add')),
         ],
-      ],
-    );
-  }
+      );
 }

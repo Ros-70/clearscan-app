@@ -19,19 +19,34 @@ android {
         jvmTarget = JavaVersion.VERSION_11
     }
 
+    androidResources {
+        // Models are memory-mapped straight out of the APK.
+        noCompress += ["onnx"]
+    }
+
     defaultConfig {
         applicationId = "com.skeptonic.clearscan"
-        minSdk = 23
+        minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Only package native libraries for the processors being built for;
+        // otherwise every plugin adds copies for four of them.
+        ndk {
+            def abis = ["android-arm64": "arm64-v8a", "android-arm": "armeabi-v7a", "android-x64": "x86_64"]
+            def targets = (project.findProperty("target-platform") ?: "android-arm64").split(",")
+            abiFilters.clear()
+            abiFilters.addAll(targets.collect { abis[it] }.findAll())
+        }
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // Signed with the machine's auto-generated debug key: no keystore
+            // is ever created for, or committed to, this project.
             signingConfig = signingConfigs.debug
+            minifyEnabled = false
+            shrinkResources = false
         }
     }
 }
@@ -41,10 +56,11 @@ flutter {
 }
 
 dependencies {
-    // Google's Document Scanner UI (ML Kit). No stable (non-beta) release exists
-    // as of writing; see DECISIONS.md.
-    implementation "com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1"
+    // Google's Document Scanner UI (ML Kit).
+    implementation "com.google.android.gms:play-services-mlkit-document-scanner:16.0.0"
     // DocumentFile wraps the Storage Access Framework tree/document URIs
     // used by the folder-picker/export-to-folder feature.
     implementation "androidx.documentfile:documentfile:1.0.1"
+    // Runs the bundled handwriting model on-device.
+    implementation "com.microsoft.onnxruntime:onnxruntime-android:1.22.0"
 }

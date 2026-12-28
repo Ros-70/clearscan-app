@@ -1,22 +1,14 @@
-# Blockers
+# Needs your input
 
-Things logged per the brief's escalation rules, rather than silently worked around.
+## A permanent signing key (recommended before relying on the app)
 
-## App icon files were missing (resolved)
+Android only installs an update over the old version if both carry the same signature. The build
+re-uses one automatically generated key, but GitHub deletes it if no build runs for 7 days. After
+that, installing a new version means uninstalling the old one, **which deletes your scans**.
 
-The brief says `clearscan-icon/` contains pre-generated app-icon PNGs
-(`app_icon_square_1024.png`, `adaptive_foreground_1024.png`, `adaptive_background_1024.png`,
-plus `_512`/`_192` previews). In the actual repository, that folder was initially **empty** —
-just a `.gitkeep` file, no PNGs, so a placeholder icon was generated in the meantime (see
-DECISIONS.md).
+The brief forbids creating or committing a signing key without you, so this is left for you to decide.
 
-**Resolved**: the real icon files were supplied afterward, copied into `clearscan-icon/` and
-`assets/icon/`, and `flutter_launcher_icons` was rerun. The app now builds with the real icon
-(verified by rebuilding the debug APK and visually checking the generated mipmap).
+## Resolved
 
-## Everything else
-
-No paid accounts or API keys were needed. No keystore or other secret was generated —
-all builds are unsigned debug builds. No destructive git operation was performed. The Document
-Scanner integration (HARD REQUIREMENTS §2) was not a dead end — see DECISIONS.md — so the
-manual-cropping fallback was not built.
+- App icon files: supplied and in use.
+- Google document scanner: working, no fallback needed.

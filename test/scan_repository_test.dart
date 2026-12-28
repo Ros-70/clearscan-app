@@ -1,15 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:clearscan/data/database_helper.dart';
 import 'package:clearscan/data/scan_repository.dart';
 import 'package:clearscan/models/scan_mode.dart';
 import 'package:clearscan/models/scan_set.dart';
+import 'package:clearscan/services/image_filters.dart';
+import 'package:clearscan/services/page_store.dart';
 
 import 'test_support.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpTestEnvironment();
+  final temp = setUpTestEnvironment();
 
   late ScanRepository repo;
 
@@ -135,5 +139,78 @@ void main() {
     final card = await repo.getScanSet('edit-card');
     expect(card!.cardFields!.name, 'Z');
     expect(card.cardFields!.email, 'W');
+  });
+
+  group('page files', () {
+    test('scanned pages are copied out of the cache, which may then be emptied', () async {
+      final cache = [writeJpeg(temp, 'cache1.jpg'), writeJpeg(temp, 'cache2.jpg')];
+      final scan = await repo.createScan(ScanMode.document, cache, name: 'S');
+      for (final path in cache) {
+        File(path).deleteSync();
+      }
+      final pages = (await repo.getScanSet(scan.id))!.pages;
+      expect(pages, hasLength(2));
+      expect(pages.every((p) => File(p.imagePath).existsSync()), isTrue);
+    });
+
+    test('adding, reordering and removing pages', () async {
+      final scan = await repo.createScan(ScanMode.photo, [writeJpeg(temp, 'a.jpg')], name: 'S');
+      await repo.addPages(scan.id, [writeJpeg(temp, 'b.jpg')]);
+      Future<List<String>> paths() async => [for (final p in (await repo.getScanSet(scan.id))!.pages) p.imagePath];
+      final [a, b] = await paths();
+      await repo.setPageOrder(scan.id, [b, a]);
+      expect(await paths(), [b, a]);
+      await repo.removePage(scan.id, b);
+      expect(await paths(), [a]);
+      expect(File(b).existsSync(), isFalse);
+    });
+
+    test('deleting a scan deletes its pictures, including edit leftovers', () async {
+      final scan = await repo.createScan(ScanMode.photo, [writeJpeg(temp, 'c.jpg')], name: 'S');
+      final path = scan.pages.single.imagePath;
+      await PageStore().applyEdit(path, const PageEdit(filter: ScanFilter.sepia));
+      final id = path.split('/').last.split('.').first;
+      Iterable<FileSystemEntity> files() => File(path).parent.listSync().where((f) => f.path.contains(id));
+      expect(files(), hasLength(3));
+      await repo.deleteScanSet(scan.id);
+      expect(files(), isEmpty);
+    });
+
+    test('an edit can be changed and fully undone', () async {
+      final scan = await repo.createScan(ScanMode.photo, [writeJpeg(temp, 'd.jpg')], name: 'S');
+      final path = scan.pages.single.imagePath;
+      final original = File(path).readAsBytesSync();
+      final store = PageStore();
+      await store.applyEdit(path, const PageEdit(brightness: -40));
+      await store.applyEdit(path, const PageEdit(brightness: 10));
+      expect(File(path).readAsBytesSync(), isNot(original));
+      expect((await store.editOf(path)).brightness, 10);
+      await store.applyEdit(path, const PageEdit());
+      expect(File(path).readAsBytesSync(), original);
+      expect(await store.editOf(path), const PageEdit());
+    });
+
+    test('start-up rescues pages v1.0 left in the cache and sweeps old strays only', () async {
+      final legacy = writeJpeg(temp, 'legacy.jpg');
+      await repo.saveScanSet(ScanSet(
+        id: 'old',
+        name: 'Old',
+        mode: ScanMode.document,
+        createdAt: DateTime(2026),
+        pages: [
+          ScanPage(scanSetId: 'old', imagePath: legacy, pageOrder: 0),
+          ScanPage(scanSetId: 'old', imagePath: '/gone.jpg', pageOrder: 1),
+        ],
+      ));
+      final pagesDir = Directory('${temp.path}/pages');
+      final old = File(writeJpeg(pagesDir, 'stray-old.jpg'))..setLastModifiedSync(DateTime(2020));
+      final fresh = File(writeJpeg(pagesDir, 'stray-new.jpg'));
+      await repo.maintenance();
+      File(legacy).deleteSync();
+      final pages = (await repo.getScanSet('old'))!.pages;
+      expect(File(pages[0].imagePath).existsSync(), isTrue);
+      expect(pages[1].imagePath, '/gone.jpg');
+      expect((old.existsSync(), fresh.existsSync()), (false, true));
+    });
   });
 }
