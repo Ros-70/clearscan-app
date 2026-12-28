@@ -26,11 +26,15 @@ class AppState extends ChangeNotifier {
   LibraryView _view = LibraryView.list;
   LibrarySort _sort = LibrarySort.newest;
   bool _groupByTag = false;
+  bool _cleanPages = true;
 
   ThemeMode get themeMode => _themeMode;
   LibraryView get view => _view;
   LibrarySort get sort => _sort;
   bool get groupByTag => _groupByTag;
+
+  /// Whiten paper and remove shadows on new document scans.
+  bool get cleanPages => _cleanPages;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -38,6 +42,7 @@ class AppState extends ChangeNotifier {
     _view = LibraryView.values.asNameMap()[prefs.getString('library_view')] ?? _view;
     _sort = LibrarySort.values.asNameMap()[prefs.getString('library_sort')] ?? _sort;
     _groupByTag = prefs.getBool('library_group') ?? _groupByTag;
+    _cleanPages = prefs.getBool('clean_pages') ?? _cleanPages;
     notifyListeners();
   }
 
@@ -65,5 +70,11 @@ class AppState extends ChangeNotifier {
     _groupByTag = value;
     notifyListeners();
     await (await SharedPreferences.getInstance()).setBool('library_group', value);
+  }
+
+  Future<void> setCleanPages(bool value) async {
+    _cleanPages = value;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('clean_pages', value);
   }
 }

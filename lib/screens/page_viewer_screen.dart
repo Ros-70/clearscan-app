@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../data/scan_repository.dart';
+import '../services/native.dart';
+import '../services/page_store.dart';
 import '../widgets/common.dart';
 import 'adjust_screen.dart';
+import 'crop_screen.dart';
+import 'new_scan.dart';
 
 /// Full-screen pages: pinch to zoom, swipe between them, adjust, reorder, delete.
 class PageViewerScreen extends StatefulWidget {
@@ -43,6 +47,30 @@ class _PageViewerScreenState extends State<PageViewerScreen> {
       MaterialPageRoute<bool>(builder: (_) => AdjustScreen(imagePath: _paths[_index], allPaths: _paths)),
     );
     if (saved == true && mounted) setState(() {});
+  }
+
+  Future<void> _crop() async {
+    final path = _paths[_index];
+    final store = PageStore();
+    final current = await store.cropOf(path);
+    if (!mounted) return;
+    if (current == null) {
+      showMessage(context, 'Only pages from the document scanner can be cropped again.');
+      return;
+    }
+    final crop = await Navigator.push(
+      context,
+      MaterialPageRoute<CapturedPage>(builder: (_) => CropScreen(page: current)),
+    );
+    if (crop == null || !mounted) return;
+    await withProgress(context, 'Saving…', () async {
+      await store.recrop(path, crop);
+      PaintingBinding.instance.imageCache
+        ..clear()
+        ..clearLiveImages();
+      return true;
+    });
+    if (mounted) setState(() {});
   }
 
   Future<void> _move(int by) async {
@@ -93,6 +121,7 @@ class _PageViewerScreenState extends State<PageViewerScreen> {
         color: Theme.of(context).colorScheme.surfaceContainerLow,
         child: SafeArea(
           child: Row(children: [
+          _action(Icons.crop, 'Crop', loaded ? _crop : null),
           _action(Icons.tune, 'Adjust', loaded ? _adjust : null),
           _action(Icons.arrow_back, 'Earlier', loaded && _index > 0 ? () => _move(-1) : null),
           _action(Icons.arrow_forward, 'Later', loaded && _index < _paths.length - 1 ? () => _move(1) : null),

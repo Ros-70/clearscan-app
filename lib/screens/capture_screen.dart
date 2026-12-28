@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/camera_controls.dart';
 import '../widgets/common.dart';
 
 /// The camera for Plain photo mode. Takes any number of shots and returns
@@ -14,13 +15,6 @@ class CaptureScreen extends StatefulWidget {
   @override
   State<CaptureScreen> createState() => _CaptureScreenState();
 }
-
-const _flashModes = [
-  (FlashMode.off, Icons.flash_off, 'Off'),
-  (FlashMode.auto, Icons.flash_auto, 'Auto'),
-  (FlashMode.always, Icons.flash_on, 'On'),
-  (FlashMode.torch, Icons.flashlight_on_outlined, 'Torch'),
-];
 
 class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserver {
   final _shots = <String>[];
@@ -192,11 +186,7 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
           if (!popped) _close();
         },
         child: Theme(
-          data: ThemeData(
-            useMaterial3: true,
-            colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4F46E5), brightness: Brightness.dark)
-                .copyWith(primary: Colors.white, onPrimary: Colors.black),
-          ),
+          data: cameraTheme,
           child: Scaffold(
             backgroundColor: Colors.black,
             appBar: AppBar(
@@ -257,42 +247,17 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
 
   Widget _controls() {
     final ready = _camera != null;
-    final ev = _exposure.abs() < 0.05 ? '0' : '${_exposure > 0 ? '+' : ''}${_exposure.toStringAsFixed(1)}';
+    final ev = exposureLabel(_exposure);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        SegmentedButton<FlashMode>(
-          showSelectedIcon: false,
-          style: const ButtonStyle(visualDensity: VisualDensity.compact),
-          segments: [
-            for (final (mode, icon, label) in _flashModes)
-              ButtonSegment(value: mode, icon: Icon(icon, size: 18), label: Text(label), tooltip: 'Flash: $label'),
-          ],
-          selected: {_flash},
-          onSelectionChanged: ready ? (s) => _setFlash(s.single) : null,
-        ),
-        _slider('Exposure', _exposure, _exposureRange, ev, ready ? _setExposure : null),
-        _slider('Zoom', _zoom, _zoomRange, '${_zoom.toStringAsFixed(1)}×', ready ? _setZoom : null),
+        FlashPicker(selected: _flash, onChanged: ready ? _setFlash : null),
+        CameraSlider('Exposure', _exposure, _exposureRange, ev, ready ? _setExposure : null),
+        CameraSlider('Zoom', _zoom, _zoomRange, '${_zoom.toStringAsFixed(1)}×', ready ? _setZoom : null),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(child: Align(alignment: Alignment.centerLeft, child: _lastShot())),
-          Semantics(
-            button: true,
-            label: 'Take photo',
-            child: InkResponse(
-              onTap: ready && !_busy ? _shoot : null,
-              radius: 44,
-              child: Container(
-                width: 72,
-                height: 72,
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: ready && !_busy ? Colors.white : Colors.white38),
-                ),
-              ),
-            ),
-          ),
+          ShutterButton(onPressed: ready && !_busy ? _shoot : null),
           Expanded(
             child: Align(
               alignment: Alignment.centerRight,
@@ -314,22 +279,5 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
       child: Image.file(File(_shots.last), width: 56, height: 56, cacheWidth: 200, fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => const Icon(Icons.photo)),
     );
-  }
-
-  Widget _slider(String label, double value, (double, double) range, String shown, ValueChanged<double>? onChanged) {
-    final supported = range.$2 > range.$1;
-    return Row(children: [
-      SizedBox(width: 72, child: Text(label)),
-      Expanded(
-        child: Slider(
-          value: supported ? value.clamp(range.$1, range.$2) : 0,
-          min: supported ? range.$1 : 0,
-          max: supported ? range.$2 : 1,
-          semanticFormatterCallback: (_) => '$label $shown',
-          onChanged: supported ? onChanged : null,
-        ),
-      ),
-      SizedBox(width: 44, child: Text(supported ? shown : 'n/a', textAlign: TextAlign.end)),
-    ]);
   }
 }

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../data/scan_repository.dart';
@@ -8,6 +7,7 @@ import '../services/native.dart';
 import '../widgets/common.dart';
 import 'capture_screen.dart';
 import 'scan_detail_screen.dart';
+import 'scanner_screen.dart';
 
 IconData modeIcon(ScanMode mode) => switch (mode) {
       ScanMode.document => Icons.description_outlined,
@@ -35,22 +35,20 @@ Future<void> startNewScan(BuildContext context) async {
   );
 }
 
-/// Temporary picture paths from Google's scanner or the camera; empty if the
-/// user backed out or the scanner couldn't open.
-Future<List<String>> capturePages(BuildContext context, ScanMode mode) async {
+/// Pages from the document scanner or the camera; empty if the user backed out.
+Future<List<CapturedPage>> capturePages(BuildContext context, ScanMode mode) async {
   if (mode == ScanMode.photo) {
     final shots = await Navigator.push(
       context,
       MaterialPageRoute<List<String>>(fullscreenDialog: true, builder: (_) => const CaptureScreen()),
     );
-    return shots ?? const [];
+    return [for (final shot in shots ?? const <String>[]) CapturedPage(shot)];
   }
-  try {
-    return await DocumentScanner().scan();
-  } on PlatformException catch (e) {
-    if (context.mounted) showMessage(context, describeError(e));
-    return const [];
-  }
+  return await Navigator.push(
+        context,
+        MaterialPageRoute<List<CapturedPage>>(fullscreenDialog: true, builder: (_) => const ScannerScreen()),
+      ) ??
+      const [];
 }
 
 /// Runs [work] behind a small blocking progress dialog. Null if it failed, in

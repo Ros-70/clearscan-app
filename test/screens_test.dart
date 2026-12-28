@@ -11,6 +11,7 @@ import 'package:clearscan/screens/page_viewer_screen.dart';
 import 'package:clearscan/screens/scan_detail_screen.dart';
 import 'package:clearscan/screens/settings_screen.dart';
 import 'package:clearscan/screens/text_editor_screen.dart';
+import 'package:clearscan/services/native.dart';
 import 'package:clearscan/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -48,7 +49,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    for (final name in ['document_scanner', 'folder_storage', 'contacts']) {
+    for (final name in ['folder_storage', 'contacts']) {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel('com.skeptonic.clearscan/$name'),
           (call) async {
         nativeCalls.add(call);
@@ -66,7 +67,7 @@ void main() {
           {ScanMode mode = ScanMode.document, List<String> tags = const [], String text = '', int pages = 1}) async =>
       (await tester.runAsync(() async {
         final scan = await repo.createScan(
-            mode, [for (var i = 0; i < pages; i++) writeJpeg(temp, 'p$i.jpg', gray: 90 + i * 60)], name: name);
+            mode, [for (var i = 0; i < pages; i++) CapturedPage(writeJpeg(temp, 'p$i.jpg', gray: 90 + i * 60))], name: name);
         await repo.updateTags(scan.id, tags);
         await repo.updateRecognizedText(scan.id, text);
         return (await repo.getScanSet(scan.id))!;
@@ -213,12 +214,8 @@ void main() {
         isNull);
   });
 
-  testWidgets('settings: scanner test reports, and the end clears the navigation bar', (tester) async {
+  testWidgets('settings: the end clears the navigation bar', (tester) async {
     await show(tester, const SettingsScreen());
-    await tester.scrollUntilVisible(find.text('Test'), 200);
-    await tester.tap(find.text('Test'));
-    await settle(tester);
-    expect(find.textContaining('Working. Last opened'), findsOneWidget);
     await tester.scrollUntilVisible(find.textContaining('Licences'), 400);
     await tester.drag(find.byType(ListView), const Offset(0, -2000));
     await settle(tester);

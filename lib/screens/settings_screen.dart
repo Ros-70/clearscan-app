@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
@@ -8,7 +7,7 @@ import '../data/scan_repository.dart';
 import '../services/native.dart';
 import '../widgets/common.dart';
 
-const appVersion = '1.1.0';
+const appVersion = '1.2.0';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -19,11 +18,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _folder = ExportFolder();
-  final _scanner = DocumentScanner();
   String? _folderName;
-  DateTime? _scannerWorked;
-  String? _scannerError;
-  bool _testing = false;
 
   @override
   void initState() {
@@ -32,7 +27,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _load() async {
-    final worked = await _scanner.lastWorked();
     String? folder;
     try {
       folder = await _folder.displayName();
@@ -41,7 +35,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     if (!mounted) return;
     setState(() {
-      _scannerWorked = worked;
       _folderName = folder;
     });
   }
@@ -52,22 +45,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } on PlatformException catch (e) {
       if (mounted) showMessage(context, describeError(e));
     }
-    await _load();
-  }
-
-  Future<void> _testScanner() async {
-    setState(() {
-      _testing = true;
-      _scannerError = null;
-    });
-    try {
-      // Opening it is the test; backing out counts as success.
-      await _scanner.scan(pageLimit: 1);
-    } on PlatformException catch (e) {
-      _scannerError = describeError(e);
-    }
-    if (!mounted) return;
-    setState(() => _testing = false);
     await _load();
   }
 
@@ -87,15 +64,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final colors = Theme.of(context).colorScheme;
-    final (icon, color, status) = _scannerError != null
-        ? (Icons.error_outline, colors.error, _scannerError!)
-        : _scannerWorked != null
-            ? (
-                Icons.check_circle_outline,
-                colors.primary,
-                'Working. Last opened ${DateFormat.yMMMd().add_jm().format(_scannerWorked!)}'
-              )
-            : (Icons.help_outline, colors.onSurfaceVariant, 'Not used yet. Test it to check.');
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(padding: pagePadding(context), children: [
@@ -129,13 +97,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: _chooseFolder,
           ),
         ),
-        const SectionTitle('Google document scanner'),
+        const SectionTitle('Scanning'),
         Card(
-          child: ListTile(
-            leading: Icon(icon, color: color),
-            title: Text(status),
-            subtitle: const Text('Tests by opening it. Just go back when it appears.'),
-            trailing: TextButton(onPressed: _testing ? null : _testScanner, child: const Text('Test')),
+          child: SwitchListTile(
+            secondary: const Icon(Icons.auto_fix_high_outlined),
+            title: const Text('Clean up scanned pages'),
+            subtitle: const Text('Whitens the paper and removes shadows. You can undo it on any page.'),
+            value: state.cleanPages,
+            onChanged: state.setCleanPages,
           ),
         ),
         const SectionTitle('Privacy'),
@@ -147,16 +116,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'Scans are also kept out of Google\'s cloud backup.'
           ),
           (
-            Icons.info_outline,
-            'One exception, outside the app',
-            'Document and Business card scans use a scanner that belongs to Google Play services, which can go online. '
-                'Google says your pages are processed on the phone and never sent to it, but usage statistics are. '
-                'It also downloads and updates the scanner. Plain photo doesn\'t use it at all.'
+            Icons.phonelink_lock_outlined,
+            'Everything happens inside the app',
+            'Finding page edges, reading text and reading handwriting all run on this phone, in ClearScan itself. '
+                'Nothing needs downloading, and it all works in airplane mode.'
+          ),
+          (
+            Icons.ios_share,
+            'You decide what leaves',
+            'A scan only leaves when you share it or save it to a folder. If that folder syncs to a cloud service, the copy there will too.'
           ),
         ]),
         const SectionTitle('Guide'),
         const _InfoCard([
-          (Icons.touch_app_outlined, 'Edit a page', 'Open a scan and tap a page to zoom, adjust, reorder or delete it.'),
+          (
+            Icons.document_scanner_outlined,
+            'Scanning pages',
+            'Hold the phone over a page. It is outlined and photographed by itself once still. Turn to the next page and carry on. '
+                'Prefer to tap? Switch Auto off.'
+          ),
+          (Icons.touch_app_outlined, 'Edit a page', 'Open a scan and tap a page to zoom, crop, adjust, reorder or delete it.'),
           (
             Icons.draw_outlined,
             'Handwriting',

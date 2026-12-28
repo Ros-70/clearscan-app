@@ -7,6 +7,7 @@ import 'package:clearscan/data/scan_repository.dart';
 import 'package:clearscan/models/scan_mode.dart';
 import 'package:clearscan/models/scan_set.dart';
 import 'package:clearscan/services/image_filters.dart';
+import 'package:clearscan/services/native.dart';
 import 'package:clearscan/services/page_store.dart';
 
 import 'test_support.dart';
@@ -142,20 +143,18 @@ void main() {
   });
 
   group('page files', () {
-    test('scanned pages are copied out of the cache, which may then be emptied', () async {
+    test('scanned pages are moved out of the cache, leaving no copies behind', () async {
       final cache = [writeJpeg(temp, 'cache1.jpg'), writeJpeg(temp, 'cache2.jpg')];
-      final scan = await repo.createScan(ScanMode.document, cache, name: 'S');
-      for (final path in cache) {
-        File(path).deleteSync();
-      }
+      final scan = await repo.createScan(ScanMode.document, [for (final c in cache) CapturedPage(c)], name: 'S');
+      expect(cache.any((path) => File(path).existsSync()), isFalse);
       final pages = (await repo.getScanSet(scan.id))!.pages;
       expect(pages, hasLength(2));
       expect(pages.every((p) => File(p.imagePath).existsSync()), isTrue);
     });
 
     test('adding, reordering and removing pages', () async {
-      final scan = await repo.createScan(ScanMode.photo, [writeJpeg(temp, 'a.jpg')], name: 'S');
-      await repo.addPages(scan.id, [writeJpeg(temp, 'b.jpg')]);
+      final scan = await repo.createScan(ScanMode.photo, [CapturedPage(writeJpeg(temp, 'a.jpg'))], name: 'S');
+      await repo.addPages(scan.id, [CapturedPage(writeJpeg(temp, 'b.jpg'))]);
       Future<List<String>> paths() async => [for (final p in (await repo.getScanSet(scan.id))!.pages) p.imagePath];
       final [a, b] = await paths();
       await repo.setPageOrder(scan.id, [b, a]);
@@ -166,7 +165,7 @@ void main() {
     });
 
     test('deleting a scan deletes its pictures, including edit leftovers', () async {
-      final scan = await repo.createScan(ScanMode.photo, [writeJpeg(temp, 'c.jpg')], name: 'S');
+      final scan = await repo.createScan(ScanMode.photo, [CapturedPage(writeJpeg(temp, 'c.jpg'))], name: 'S');
       final path = scan.pages.single.imagePath;
       await PageStore().applyEdit(path, const PageEdit(filter: ScanFilter.sepia));
       final id = path.split('/').last.split('.').first;
@@ -176,8 +175,33 @@ void main() {
       expect(files(), isEmpty);
     });
 
+    test('a scanned page can be cropped again, keeping its look', () async {
+      final photo = writeJpeg(temp, 'photo.jpg', width: 200, height: 300);
+      const corners = [Offset(0.1, 0.1), Offset(0.9, 0.1), Offset(0.9, 0.9), Offset(0.1, 0.9)];
+      final scan = await repo.createScan(
+          ScanMode.document, [CapturedPage(writeJpeg(temp, 'cut.jpg'), photo: photo, corners: corners)], name: 'S');
+      expect(File(photo).existsSync(), isFalse);
+      final path = scan.pages.single.imagePath;
+      final store = PageStore();
+      await store.applyEdit(path, const PageEdit(brightness: 20));
+
+      final crop = (await store.cropOf(path))!;
+      expect(crop.corners, corners);
+      expect(File(crop.photo!).existsSync(), isTrue);
+      final recut = writeJpeg(temp, 'recut.jpg', width: 90, height: 40);
+      final recutBytes = File(recut).readAsBytesSync();
+      await store.recrop(path, CapturedPage(recut, photo: crop.photo, corners: corners.reversed.toList()));
+
+      expect((await store.cropOf(path))!.corners, corners.reversed);
+      expect((await store.editOf(path)).brightness, 20);
+      expect(store.originalOf(path).readAsBytesSync(), recutBytes);
+      expect(File(recut).existsSync(), isFalse);
+      await repo.deleteScanSet(scan.id);
+      expect(File(crop.photo!).existsSync(), isFalse);
+    });
+
     test('an edit can be changed and fully undone', () async {
-      final scan = await repo.createScan(ScanMode.photo, [writeJpeg(temp, 'd.jpg')], name: 'S');
+      final scan = await repo.createScan(ScanMode.photo, [CapturedPage(writeJpeg(temp, 'd.jpg'))], name: 'S');
       final path = scan.pages.single.imagePath;
       final original = File(path).readAsBytesSync();
       final store = PageStore();
@@ -205,12 +229,13 @@ void main() {
       final pagesDir = Directory('${temp.path}/pages');
       final old = File(writeJpeg(pagesDir, 'stray-old.jpg'))..setLastModifiedSync(DateTime(2020));
       final fresh = File(writeJpeg(pagesDir, 'stray-new.jpg'));
+      final cached = File(writeJpeg(temp, 'photo123.jpg'))..setLastModifiedSync(DateTime(2020));
       await repo.maintenance();
-      File(legacy).deleteSync();
+      File(legacy).deleteSync(); // Android empties the cache
       final pages = (await repo.getScanSet('old'))!.pages;
       expect(File(pages[0].imagePath).existsSync(), isTrue);
       expect(pages[1].imagePath, '/gone.jpg');
-      expect((old.existsSync(), fresh.existsSync()), (false, true));
+      expect((old.existsSync(), fresh.existsSync(), cached.existsSync()), (false, true, false));
     });
   });
 }

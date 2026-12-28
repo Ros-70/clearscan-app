@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/scan_mode.dart';
 import '../models/scan_set.dart';
+import '../services/native.dart';
 import '../services/page_store.dart';
 import '../services/tags.dart';
 import 'database_helper.dart';
@@ -24,7 +25,7 @@ class ScanRepository {
   Future<Database> get _db async => _helper.database;
 
   /// Imports [sources] into permanent storage and saves them as a new scan.
-  Future<ScanSet> createScan(ScanMode mode, List<String> sources, {required String name}) async {
+  Future<ScanSet> createScan(ScanMode mode, List<CapturedPage> sources, {required String name}) async {
     final paths = await _pages.import(sources);
     final id = const Uuid().v4();
     final scan = ScanSet(
@@ -35,6 +36,7 @@ class ScanRepository {
       pages: [for (final (i, path) in paths.indexed) ScanPage(scanSetId: id, imagePath: path, pageOrder: i)],
     );
     await saveScanSet(scan);
+    await _pages.discardTemporary(sources);
     return scan;
   }
 
@@ -54,10 +56,11 @@ class ScanRepository {
   }
 
   /// Adds pages to the end of a scan; returns the stored paths.
-  Future<List<String>> addPages(String id, List<String> sources) async {
+  Future<List<String>> addPages(String id, List<CapturedPage> sources) async {
     final added = await _pages.import(sources);
     final current = (await getScanSet(id))?.pages ?? const [];
     await setPageOrder(id, [...current.map((e) => e.imagePath), ...added]);
+    await _pages.discardTemporary(sources);
     return added;
   }
 
@@ -148,7 +151,7 @@ class ScanRepository {
     for (final row in await db.query('scan_pages')) {
       final path = row['imagePath'] as String;
       if (await _pages.owns(path) || !await File(path).exists()) continue;
-      final moved = await _pages.import([path]);
+      final moved = await _pages.import([CapturedPage(path)]);
       await db.update('scan_pages', {'imagePath': moved.single}, where: 'id = ?', whereArgs: [row['id']]);
     }
     final rows = await db.query('scan_pages', columns: ['imagePath']);

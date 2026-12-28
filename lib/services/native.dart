@@ -1,27 +1,108 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/scan_set.dart';
+import 'auto_shutter.dart';
 
-/// Google's document scanner (see DocumentScanner.kt).
-class DocumentScanner {
-  static const _channel = MethodChannel('com.skeptonic.clearscan/document_scanner');
-  static const _lastOkKey = 'scanner_last_ok';
+/// A page straight from a camera or the gallery, as temporary files.
+class CapturedPage {
+  /// The picture to keep: the flattened page, or the whole photo.
+  final String path;
 
-  /// Opens the scanner and returns temporary picture paths, empty if the user
-  /// backed out. Throws [PlatformException] with a readable message.
-  Future<List<String>> scan({int pageLimit = 30}) async {
-    final uris = await _channel.invokeListMethod<String>('scanDocument', {'pageLimit': pageLimit});
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_lastOkKey, DateTime.now().millisecondsSinceEpoch);
-    return [for (final uri in uris ?? const <String>[]) Uri.parse(uri).toFilePath()];
+  /// The full photo the page was cut from, and where its corners were (0..1,
+  /// clockwise from top left). Null for plain photos.
+  final String? photo;
+  final List<Offset>? corners;
+
+  /// How sure the scanner was about the edges, 0..1.
+  final double confidence;
+
+  const CapturedPage(this.path, {this.photo, this.corners, this.confidence = 1});
+
+  /// For a page that won't be kept, or has been stored elsewhere.
+  Future<void> deleteFiles() async {
+    for (final path in {path, if (photo != null) photo!}) {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    }
+  }
+}
+
+/// The live picture (a texture, needing [quarterTurns] to be upright) and what
+/// the scanner's camera can do.
+typedef CameraAbilities = ({int texture, int quarterTurns, bool hasFlash, double minExposure, double maxExposure});
+
+/// The document scanner's camera (see ScannerCamera.kt).
+class ScannerCamera {
+  static const _channel = MethodChannel('com.skeptonic.clearscan/scanner');
+  static const _events = EventChannel('com.skeptonic.clearscan/scanner_events');
+
+  Future<bool> hasPermission() async => await _channel.invokeMethod<bool>('hasPermission') ?? false;
+  Future<bool> requestPermission() async => await _channel.invokeMethod<bool>('requestPermission') ?? false;
+
+  Future<CameraAbilities> start() async {
+    final info = (await _channel.invokeMapMethod<String, Object?>('start'))!;
+    return (
+      texture: info['texture']! as int,
+      quarterTurns: info['quarterTurns']! as int,
+      hasFlash: info['hasFlash']! as bool,
+      minExposure: info['minExposure']! as double,
+      maxExposure: info['maxExposure']! as double,
+    );
   }
 
-  /// When the scanner last opened successfully on this phone.
-  Future<DateTime?> lastWorked() async {
-    final ms = (await SharedPreferences.getInstance()).getInt(_lastOkKey);
-    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  Future<void> stop() => _channel.invokeMethod<void>('stop');
+
+  /// Where the page is, several times a second.
+  Stream<PageSighting> get sightings => _events.receiveBroadcastStream().map((event) {
+        final map = event as Map;
+        if (map['error'] != null) throw PlatformException(code: 'FINDER', message: map['error'] as String);
+        return PageSighting(
+          corners: _toCorners(map['corners']),
+          confidence: map['confidence'] as double,
+          time: map['time'] as int,
+        );
+      });
+
+  Future<String> capture() async => (await _channel.invokeMethod<String>('capture'))!;
+  Future<void> setFlash(String mode) => _channel.invokeMethod<void>('setFlash', mode);
+  Future<void> setExposure(double ev) => _channel.invokeMethod<void>('setExposure', ev);
+
+  /// Focuses on a point, 0..1 across the picture.
+  Future<void> focus(Offset at) => _channel.invokeMethod<void>('focus', {'x': at.dx, 'y': at.dy});
+}
+
+List<Offset>? _toCorners(Object? value) {
+  if (value == null) return null;
+  final v = (value as List).cast<double>();
+  return [for (var i = 0; i < 8; i += 2) Offset(v[i], v[i + 1])];
+}
+
+/// Finds, flattens and crops pages in photos, entirely on the phone.
+class PageScanner {
+  static const _channel = MethodChannel('com.skeptonic.clearscan/pages');
+
+  Future<CapturedPage> scan(String photo) async {
+    final r = (await _channel.invokeMapMethod<String, Object?>('scan', {'photo': photo}))!;
+    return CapturedPage(
+      r['page']! as String,
+      photo: r['photo'] as String?,
+      corners: _toCorners(r['corners']),
+      confidence: r['confidence']! as double,
+    );
   }
+
+  /// Cuts the page out again with corners chosen by hand.
+  Future<String> crop(String photo, List<Offset> corners) async => (await _channel.invokeMethod<String>('crop', {
+        'photo': photo,
+        'corners': Float64List.fromList([for (final c in corners) ...[c.dx, c.dy]]),
+      }))!;
+
+  /// Pictures picked in Android's own file chooser, copied to temporary files.
+  Future<List<String>> pickImages() async => await _channel.invokeListMethod<String>('pickImages') ?? const [];
 }
 
 /// A folder the user picked through Android's own folder chooser.

@@ -8,12 +8,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import androidx.documentfile.provider.DocumentFile
-import com.google.mlkit.common.MlKitException
-import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -23,12 +20,14 @@ import java.util.concurrent.Executors
 
 /** Native features Flutter has no suitable plugin for, one channel each. */
 class MainActivity : FlutterActivity() {
-    private var pendingScan: MethodChannel.Result? = null
+    private var pendingImages: MethodChannel.Result? = null
     private var pendingFolder: MethodChannel.Result? = null
 
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
     private var handwriting: HandwritingRecognizer? = null
+    private var pages: PageScanner? = null
+    private var scannerCamera: ScannerCamera? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -36,9 +35,16 @@ class MainActivity : FlutterActivity() {
         fun channel(name: String, handler: MethodChannel.MethodCallHandler) =
             MethodChannel(messenger, "com.skeptonic.clearscan/$name").setMethodCallHandler(handler)
 
-        channel("document_scanner") { call, result ->
-            if (call.method == "scanDocument") startScan(call.argument<Int>("pageLimit")!!, result)
-            else result.notImplemented()
+        val scannerCamera = ScannerCamera(this, flutterEngine.renderer).also { scannerCamera = it }
+        channel("scanner", scannerCamera)
+        EventChannel(messenger, "com.skeptonic.clearscan/scanner_events").setStreamHandler(scannerCamera)
+        channel("pages") { call, result ->
+            when (call.method) {
+                "scan" -> inBackground(result) { pageScanner().scan(call.argument("photo")!!) }
+                "crop" -> inBackground(result) { pageScanner().crop(call.argument("photo")!!, call.argument("corners")!!) }
+                "pickImages" -> pickImages(result)
+                else -> result.notImplemented()
+            }
         }
         channel("folder_storage") { call, result ->
             when (call.method) {
@@ -73,8 +79,18 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun pageScanner() = pages ?: PageScanner(applicationContext).also { pages = it }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        scannerCamera?.onPermissionResult(requestCode, grantResults)
+    }
+
     override fun onDestroy() {
+        scannerCamera?.close()
         worker.execute {
+            pages?.close()
+            pages = null
             handwriting?.close()
             handwriting = null
         }
@@ -95,40 +111,31 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    // ---- Document scanner ----
+    // ---- Pictures already on the phone ----
 
-    private fun startScan(pageLimit: Int, result: MethodChannel.Result) {
-        if (pendingScan != null) {
-            result.error("BUSY", "The scanner is already open.", null)
+    private fun pickImages(result: MethodChannel.Result) {
+        if (pendingImages != null) {
+            result.error("BUSY", "The picture chooser is already open.", null)
             return
         }
-        pendingScan = result
-        val options = GmsDocumentScannerOptions.Builder()
-            .setGalleryImportAllowed(true)
-            .setPageLimit(pageLimit)
-            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-            .build()
-        GmsDocumentScanning.getClient(options).getStartScanIntent(this)
-            .addOnSuccessListener { sender ->
-                try {
-                    startIntentSenderForResult(sender, SCAN_REQUEST, null, 0, 0, 0)
-                } catch (e: Exception) {
-                    failScan(e)
-                }
-            }
-            .addOnFailureListener(::failScan)
+        pendingImages = result
+        val intent = Intent(Intent.ACTION_GET_CONTENT)
+            .setType("image/*")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        try {
+            startActivityForResult(intent, IMAGES_REQUEST)
+        } catch (e: ActivityNotFoundException) {
+            pendingImages = null
+            result.error("FAILED", "This phone has no picture chooser.", null)
+        }
     }
 
-    private fun failScan(e: Exception) {
-        val message = when ((e as? MlKitException)?.errorCode) {
-            MlKitException.UNSUPPORTED -> "This phone doesn't support Google's document scanner."
-            MlKitException.UNAVAILABLE ->
-                "Google Play services is still preparing the scanner. Connect to the internet and try again in a minute."
-            else -> "The scanner couldn't open. ${e.message ?: ""}".trim()
-        }
-        pendingScan?.error("SCANNER", message, null)
-        pendingScan = null
+    private fun copyToCache(uris: List<Uri>): List<String> = uris.map { uri ->
+        val file = File.createTempFile("import", ".jpg", cacheDir)
+        val input = contentResolver.openInputStream(uri) ?: throw IOException("That picture couldn't be opened.")
+        input.use { from -> file.outputStream().use { from.copyTo(it) } }
+        file.path
     }
 
     // ---- Export folder (Storage Access Framework) ----
@@ -190,10 +197,16 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         val ok = resultCode == Activity.RESULT_OK
         when (requestCode) {
-            SCAN_REQUEST -> {
-                val pages = if (ok) GmsDocumentScanningResult.fromActivityResultIntent(data)?.pages else null
-                pendingScan?.success(pages.orEmpty().map { it.imageUri.toString() })
-                pendingScan = null
+            IMAGES_REQUEST -> {
+                val result = pendingImages ?: return
+                pendingImages = null
+                val several = data?.clipData
+                val uris = when {
+                    !ok || data == null -> emptyList()
+                    several != null -> List(several.itemCount) { several.getItemAt(it).uri }
+                    else -> listOfNotNull(data.data)
+                }
+                inBackground(result) { copyToCache(uris) }
             }
             FOLDER_REQUEST -> {
                 val uri = data?.data.takeIf { ok }
@@ -210,7 +223,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private companion object {
-        const val SCAN_REQUEST = 7391
+        const val IMAGES_REQUEST = 7391
         const val FOLDER_REQUEST = 7392
     }
 }

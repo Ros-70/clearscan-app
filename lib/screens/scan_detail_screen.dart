@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import '../app_state.dart';
 import '../data/scan_repository.dart';
 import '../models/scan_mode.dart';
 import '../models/scan_set.dart';
@@ -10,6 +12,7 @@ import '../services/card_extractor.dart';
 import '../services/export_service.dart';
 import '../services/native.dart';
 import '../services/ocr_service.dart';
+import '../services/page_tidier.dart';
 import '../widgets/common.dart';
 import '../widgets/export_sheet.dart';
 import '../widgets/rename_dialog.dart';
@@ -42,11 +45,14 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
   /// 0..1 while text is being recognized, otherwise null.
   double? _progress;
 
+  /// Pages are being turned and cleaned, so they can't be edited just now.
+  bool _tidying = false;
+
   @override
   void initState() {
     super.initState();
     _load().then((_) {
-      if (widget.recognizeOnOpen && _scan != null) _recognize(OcrEngine.printed);
+      if (widget.recognizeOnOpen && _scan != null) _recognize(OcrEngine.printed, fresh: true);
     });
   }
 
@@ -80,10 +86,13 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
 
   /// Reads [pages] (all of them by default). The result is saved even if the
   /// user has left this screen, unless the text was edited in the meantime.
-  Future<void> _recognize(OcrEngine engine, {List<String>? pages}) async {
+  Future<void> _recognize(OcrEngine engine, {List<String>? pages, bool fresh = false}) async {
     final before = _scan!;
     setState(() => _progress = 0);
     try {
+      if (fresh && before.mode != ScanMode.photo) {
+        await _tidy(before.mode, pages ?? [for (final p in before.pages) p.imagePath]);
+      }
       final text = await OcrService().recognize(
         pages ?? [for (final p in before.pages) p.imagePath],
         engine,
@@ -110,6 +119,23 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
     }
   }
 
+  Future<void> _tidy(ScanMode mode, List<String> pages) async {
+    // Cards are often coloured on purpose; only paper is whitened.
+    final tidier = PageTidier(clean: mode == ScanMode.document && context.read<AppState>().cleanPages);
+    setState(() => _tidying = true);
+    try {
+      for (final page in pages) {
+        await tidier.tidy(page);
+        PaintingBinding.instance.imageCache
+          ..clear()
+          ..clearLiveImages();
+        if (mounted) setState(() {});
+      }
+    } finally {
+      _tidying = false;
+    }
+  }
+
   Future<void> _readAgain(OcrEngine engine) async {
     if (exportText(_scan!).trim().isNotEmpty) {
       final ok = await confirm(
@@ -130,7 +156,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
     final added = await withProgress(context, 'Saving…', () => _repo.addPages(scan.id, sources));
     if (added == null || !mounted) return;
     await _load();
-    if (mounted && scan.mode != ScanMode.card) await _recognize(OcrEngine.printed, pages: added);
+    if (mounted && scan.mode != ScanMode.card) await _recognize(OcrEngine.printed, pages: added, fresh: true);
   }
 
   Future<void> _openPage(int index) async {
@@ -256,7 +282,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
                 side: BorderSide(color: colors.outlineVariant),
               ),
               child: InkWell(
-                onTap: () => _openPage(i),
+                onTap: _tidying ? null : () => _openPage(i),
                 child: SizedBox(
                   width: 150,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -279,7 +305,7 @@ class _ScanDetailScreenState extends State<ScanDetailScreen> {
   Widget _reading() => Padding(
         padding: const EdgeInsets.only(top: 28),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Reading the text on this phone…'),
+          Text(_tidying ? 'Tidying the pages…' : 'Reading the text on this phone…'),
           const SizedBox(height: 12),
           LinearProgressIndicator(value: _progress == 0 ? null : _progress, borderRadius: BorderRadius.circular(4)),
         ]),
