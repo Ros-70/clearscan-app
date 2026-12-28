@@ -42,7 +42,9 @@ Flutter 3.27.1, Android SDK 35, JDK 17 or 21.
 - Page finder: measured on real phone photos on a computer, with the app's own code. See DECISIONS.md.
 - Scanner in the emulator, with a photo of a receipt as its camera: live picture shows upright, the page
   is found and the shutter fires by itself. The emulator's camera then loses the photo (it stamps it with a
-  negative time), which showed that the scanner restarts a stalled camera and carries on.
+  negative time), which showed that the scanner restarts a stalled camera and carries on. With that one
+  step replaced by a picture file, the rest ran through: flattened, cleaned, saved, temporary copies
+  deleted, text read.
 
 ## Needs a real phone
 
