@@ -5,19 +5,34 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
 ## Offline by enforcement, not promise
 
 - **No `INTERNET` permission in any build type.** Android then refuses every connection the app, or a
-  library inside it, attempts. This overrides the original brief, which allowed it for the scanner
-  download. That download is done by Google Play services (a separate app), so it never needed ours.
-  CI inspects the finished APK and fails if the permission reappears.
+  library inside it, attempts. CI inspects the finished APK and fails if the permission reappears.
 - ML Kit bundles a usage-statistics uploader. Its backend is removed from the manifest as well.
 - `ACCESS_NETWORK_STATE` stays. It only lets a library ask whether a network exists, and newer
   Android versions can throw if a library schedules network-dependent work without it.
 - Google cloud backup is switched off (`allowBackup=false` plus extraction rules); it would have
   uploaded scans.
-- **What the app can't control:** Document and Business card modes run Google's scanner inside Play
-  services, which has internet access. Google's ML Kit terms say images and results stay on the device
-  while usage metrics are sent. We can't enforce or verify that; Settings → Privacy says so. Plain
-  photo mode, text recognition and everything after capture run only inside ClearScan.
+- Until 1.1, document and card scans ran in Google's scanner inside Play services, a separate app with
+  internet access. 1.2 replaced it (below), so nothing is handed to another app any more.
 - Side effect: `flutter run` hot reload needs a network socket and doesn't work. Accepted.
+
+## Document scanner
+
+- **Own scanner, own model.** The published page-finding models were too weak on real phone photos, so
+  a small network was trained for this app. Method and data: `tool/page_finder/README.md`.
+- The network marks page and corners on a thumbnail. `PageGeometry.kt` then fits four straight edges and
+  sharpens them on the full photo. Live frames get one quick look; a taken photo gets eight, including
+  a closer second pass.
+- Results: final model still training; to be filled in.
+- **As little fiddling as possible:** the photo is taken by itself once a page has been clear, whole
+  and still for 0.7 seconds; it then waits for the next page. Pages come out in their true proportions (A4,
+  Letter and card sizes snap exactly), turned upright by their text, with shadows removed. The user
+  only sees the crop screen before saving if the edges were unclear.
+- Every automatic step can be undone: the photo and corners are kept beside the page, so Crop works
+  later, and clean-up is an ordinary edit. This roughly doubles the storage per page.
+- Cards are cropped but not whitened, since many are coloured on purpose.
+- The camera is CameraX driven directly (`ScannerCamera.kt`): the Flutter camera plugin can't deliver
+  small live frames alongside full-size photos.
+- Temporary photos are deleted as soon as a page is stored or discarded, and strays at start-up.
 
 ## Text recognition
 
@@ -27,7 +42,8 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
   `line_finder.dart` levels the page and finds the lines from the ink; TrOCR-small-handwritten
   (Microsoft, MIT) reads each one with ONNX Runtime on the phone.
 - Whole test pages built from IAM lines (tilt up to 4 degrees, shadows, ruled paper, tight spacing):
-  all 52 lines found, 9.8% character errors overall, 3-19% per page. Ruled paper is the hardest.
+  all 52 lines found, 9.8% character errors overall, 3-19% per page. Ruled paper is the hardest. The
+  automatic clean-up of new document scans brings that down to 5.5%.
 - Model variant was chosen by measuring character errors (ignoring case and spaces) on 100 lines of
   the IAM handwriting test set:
 
@@ -56,8 +72,8 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
 ## Storage
 
 - `sqflite` for metadata, files for pictures. `PageStore` owns the picture files.
-- Google's scanner returns files in the app's *cache*, which Android may empty. They are copied to
-  permanent storage. Start-up also rescues pages version 1.0 left there.
+- The cameras write to the app's *cache*, which Android may empty. Pages are moved to permanent
+  storage. Start-up also rescues pages version 1.0 left there.
 - Edits never touch the original: it is kept as `<page>.orig.jpg`, with settings in `<page>.edit.json`.
 - Camera pictures are rotated upright on import, because filters and line positions ignore EXIF rotation.
 - Tags are one comma-separated column; a separate table isn't worth it at personal scale.
@@ -67,14 +83,14 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
 - All image work runs off the UI thread.
 - "Document" and "B & W" compare each area with its surroundings, so shadows disappear instead of
   turning black. The prototype's fixed cut-off is gone.
-- PDFs are always built from the current pages. Reusing the scanner's own PDF ignored later edits.
+- PDFs are always built from the current pages.
 - Word export is `.rtf`: opens in Word, no extra dependency.
 - Saving to a folder never overwrites: Android adds "(1)". Version 1.0 deleted any same-named file first.
 
 ## Camera
 
-- Document and card modes use Google's scanner, whose camera screen can't be customised. Flash,
-  exposure, focus and zoom exist only in Plain photo mode.
+- Both cameras have flash, exposure and tap-to-focus. Zoom is only in Plain photo: for a page, moving
+  closer gives a better picture.
 - Controls are always shown; unsupported ones are disabled rather than hidden.
 - No public API gives other apps OnePlus's own camera processing.
 

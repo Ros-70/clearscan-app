@@ -16,4 +16,4 @@ secrets exist, builds use a temporary key that GitHub deletes after 7 days witho
 ## Resolved
 
 - App icon files: supplied and in use.
-- Google document scanner: working, no fallback needed.
+- Google document scanner: no longer used. ClearScan has its own.
