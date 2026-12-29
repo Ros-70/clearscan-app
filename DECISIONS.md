@@ -28,7 +28,7 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
   | | Development set (112) | Final test (48) |
   |---|---|---|
   | Outline clearly wrong (overlap under 90%) | 1 | 1 |
-  | Typical corner error, of the picture's size | 0.9% | 1.0% |
+  | Typical corner error, of the picture's size | 1.0% | 1.0% |
   | DocAligner (published models), clearly wrong | 14 at best | not run |
 
   Loose sheets and receipts do best; books, where "the page" is debatable, do worst. A4 sheets came out
@@ -45,7 +45,10 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
   only sees the crop screen before saving if the edges were unclear.
 - Every automatic step can be undone: the photo and corners are kept beside the page, so Crop works
   later, and clean-up is an ordinary edit. This roughly doubles the storage per page.
-- Cards are cropped but not whitened, since many are coloured on purpose.
+- Cards are cropped but not whitened, since many are coloured on purpose. If a card has rounded corners,
+  the bits of table left in them are painted white.
+- Each side of a page is moved in to where the table stops showing, at most about 2%. Losing a sliver of
+  margin looks better than a sliver of table.
 - The camera is CameraX driven directly (`ScannerCamera.kt`): the Flutter camera plugin can't deliver
   small live frames alongside full-size photos.
 - Temporary photos are deleted as soon as a page is stored or discarded, and strays at start-up.
@@ -53,24 +56,29 @@ Why ClearScan is built the way it is. Newest thinking wins; superseded choices h
 ## Text recognition
 
 - **Printed text:** ML Kit, bundled Latin model.
-- **Handwriting:** ML Kit isn't trained for cursive. On a test page it turned "ACTOR Tom Courtenay was"
-  into "ACTOe Tou Cauteuay ws" and missed most lines completely, so it isn't used here at all.
-  `line_finder.dart` levels the page and finds the lines from the ink; TrOCR-small-handwritten
-  (Microsoft, MIT) reads each one with ONNX Runtime on the phone.
-- Whole test pages built from IAM lines (tilt up to 4 degrees, shadows, ruled paper, tight spacing):
-  all 52 lines found, 9.8% character errors overall, 3-19% per page. Ruled paper is the hardest. The
-  automatic clean-up of new document scans brings that down to 5.5%.
-- Model variant was chosen by measuring character errors (ignoring case and spaces) on 100 lines of
-  the IAM handwriting test set:
+- **Handwriting:** ML Kit isn't trained for cursive, so `HandwritingReader.kt` uses two small networks
+  with ONNX Runtime on the phone. One finds pieces of writing, the other reads them (PP-OCRv6 by
+  PaddlePaddle, Apache 2.0). `LineDecoder.kt` settles close calls with a dictionary.
+- Version 1.2 used TrOCR with a line finder of our own. It did well on scanned test lines and badly on
+  real notes, where it often invented text. The lesson: measure on phone photos of real notes. Those now
+  come from GNHK (CC BY 4.0), 687 photographed pages from around the world.
+- The reader was trained further on 465 of those pages and on lines drawn in handwriting fonts, then
+  blended 70/30 with the original, which beat both. Method: `tool/handwriting/README.md`.
+- Results, running the app's own Kotlin code. The final test pages were used once, at the end:
 
-  | Encoder / decoder | Size | Errors |
+  | | Words found | Of the words written out, right |
   |---|---|---|
-  | int8 / int8 | 63 MB | 10.2% |
-  | **fp16 / int8 (used)** | **84 MB** | **6.1%** |
-  | fp16 / fp32 | 203 MB | 5.7% |
+  | Version 1.2, 25 development pages | 28% | 17% |
+  | Now, same 25 pages | 80% | 80% |
+  | Now, all 50 development pages | 82% | 82% |
+  | **Now, final test, 172 pages** | **80%** | **76%** |
 
-  IAM is neat-ish English on clean paper, already cut into lines. Real pages will do worse. The data
-  set was used for measuring only and isn't in the repo.
+  Half of the final test pages came out above 82%, a tenth below 59%. "Right" is understated: the test
+  counts words its authors marked as unreadable as wrong. On neat cursive test pages, 8.4% of letters are
+  wrong, much as before.
+- The dictionary only changes a word that isn't in it, and only if the scores were close. It adds about
+  3 points but can still turn an unusual name into a common word.
+- Not tried: large language-and-vision models. They read better but are gigabytes in size.
 - The model files are committed. Downloading them during builds would make builds depend on a third
   party that rate-limits.
 - The user picks the engine ("Read again as…"). Guessing automatically would be wrong often enough to

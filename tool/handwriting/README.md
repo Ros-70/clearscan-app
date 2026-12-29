@@ -18,8 +18,8 @@ drawn in handwriting fonts. Its small finder is used as it comes.
     python net.py                  # start.onnx, letters.txt
     python prepare.py              # pieces of notes
     python train.py                # trained.onnx
-    python blend.py start.onnx trained.onnx blend_ 0.3,0.4,0.5,0.6
-    python export.py blend_0.5.onnx reader16.onnx 48 400
+    python blend.py start.onnx trained.onnx blend_ 0.7
+    python export.py blend_0.7.onnx reader16.onnx 48 400
     python export.py finder.onnx finder16.onnx 640 640
 
 `words.txt` comes from npm `wordlist-english` 1.2.1 (SCOWL, sizes 10 to 60, all dialects).

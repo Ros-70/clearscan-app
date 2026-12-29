@@ -77,7 +77,7 @@ class HandwritingReader(private val context: Context) : AutoCloseable {
     }
 
     private fun read(page: Picture, box: TextBox): String {
-        val width = (box.width * READER_HEIGHT / box.height).roundToInt().coerceIn(24, 2400)
+        val width = (box.width * STRETCH * READER_HEIGHT / box.height).roundToInt().coerceIn(24, 2400)
         val input = TextLayout.sample(page, box, width, READER_HEIGHT)
         return run(reader, input, READER_HEIGHT, width) { decoder.decode(it.toArray(it.remaining())) }
     }
@@ -111,6 +111,9 @@ class HandwritingReader(private val context: Context) : AutoCloseable {
         private const val PAGE_SIDE = 2400
         private const val FINDER_SIDE = 1280
         private const val READER_HEIGHT = 48
+
+        /** Slightly widened, tight handwriting keeps its gaps between words. */
+        private const val STRETCH = 1.15
         // Blue, green, red.
         private val USUAL = floatArrayOf(0.485f, 0.456f, 0.406f)
         private val SPREAD = floatArrayOf(0.229f, 0.224f, 0.225f)

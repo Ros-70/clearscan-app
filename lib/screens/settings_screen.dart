@@ -140,7 +140,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Icons.draw_outlined,
             'Handwriting',
             'Text is first read as print. For handwriting, open the scan and choose Read again as Handwriting. '
-                'It expects English, and works best with dark ink on plain paper.'
+                'It expects English. Expect to correct some words: tap the pencil beside the text.'
           ),
           (Icons.label_outline, 'Tags', 'Add tags to a scan, then filter or group by them in the library.'),
           (Icons.more_horiz, 'Quick actions', 'Press and hold a scan in the library to rename, export or delete it.'),
