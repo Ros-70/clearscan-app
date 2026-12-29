@@ -38,6 +38,9 @@ Flutter 3.27.1, Android SDK 35, JDK 17 or 21.
   camera controls, takes a photo and saves it. ML Kit's statistics
   upload is refused ("Transport backend 'cct' is not registered").
 - Handwriting accuracy, on a computer with the same model files: see DECISIONS.md.
+- Handwriting in the emulator (it has no hardware acceleration, so this takes hours): both models load, and
+  with the finder's picture size cut from 1280 to 512 it found the lines and read the first one correctly but
+  for one space. The run was stopped there, so a full page on a phone, and how long it takes, is untested.
 - Page finder: measured on real phone photos on a computer, with the app's own code. See DECISIONS.md.
 - Scanner in the emulator, with a photo of a receipt as its camera: live picture shows upright, the page
   is found and the shutter fires by itself. The emulator's camera then loses the photo (it stamps it with a
