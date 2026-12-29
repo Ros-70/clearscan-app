@@ -7,11 +7,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -25,8 +28,7 @@ class PageScanner(private val context: Context) : AutoCloseable {
     fun scan(photo: String): Map<String, Any?> {
         val upright = loadUpright(photo)
         try {
-            val finder = finder ?: PageFinder(context).also { finder = it }
-            val found = finder.findInPhoto(upright)
+            val found = finder().findInPhoto(upright)
             val keep = File.createTempFile("photo", ".jpg", context.cacheDir)
             save(upright, keep)
             val page = if (found == null) keep.path else flatten(upright, found.corners).path
@@ -37,6 +39,17 @@ class PageScanner(private val context: Context) : AutoCloseable {
                 "corners" to found?.corners,
                 "confidence" to (found?.confidence ?: 0.0),
             )
+        } finally {
+            upright.recycle()
+        }
+    }
+
+    private fun finder() = finder ?: PageFinder(context).also { finder = it }
+
+    fun findEdges(photo: String): DoubleArray? {
+        val upright = loadUpright(photo)
+        try {
+            return finder().findInPhoto(upright)?.corners
         } finally {
             upright.recycle()
         }
@@ -63,10 +76,26 @@ class PageScanner(private val context: Context) : AutoCloseable {
                 drawColor(Color.WHITE)
                 drawBitmap(photo, matrix, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
             }
+            whitenCorners(page)
             return File.createTempFile("page", ".jpg", context.cacheDir).also { save(page, it) }
         } finally {
             page.recycle()
         }
+    }
+
+    /** Paints out the bits of table left in the corners of a rounded card. */
+    private fun whitenCorners(page: Bitmap) {
+        val found = PageGeometry.roundedCorners(PageFinder.pixelsOf(page, 900)) ?: return
+        val short = min(page.width, page.height)
+        // A touch rounder than measured, so no dark hairline is left along the curve.
+        val radius = (found.radius * 1.08 * short).toFloat()
+        val out = (found.inset * short).toFloat()
+        val card = RectF(-out, -out, page.width + out, page.height + out)
+        val outside = Path().apply {
+            fillType = Path.FillType.INVERSE_WINDING
+            addRoundRect(card, radius, radius, Path.Direction.CW)
+        }
+        Canvas(page).drawPath(outside, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
     }
 
     private fun loadUpright(path: String): Bitmap {

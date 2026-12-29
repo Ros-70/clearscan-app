@@ -25,10 +25,21 @@ class FlashPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SegmentedButton<FlashMode>(
         showSelectedIcon: false,
-        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        style: const ButtonStyle(
+          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4, vertical: 6)),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
         segments: [
           for (final (mode, icon, label) in _modes)
-            ButtonSegment(value: mode, icon: Icon(icon, size: 18), label: Text(label), tooltip: 'Flash: $label'),
+            ButtonSegment(
+              value: mode,
+              tooltip: 'Flash: $label',
+              // Stacked and shrinking to fit, so a large system font can't break a word in two.
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 20), Text(label, maxLines: 1)]),
+              ),
+            ),
         ],
         selected: {selected},
         onSelectionChanged: onChanged == null ? null : (s) => onChanged!(s.single),
@@ -49,7 +60,10 @@ class CameraSlider extends StatelessWidget {
   Widget build(BuildContext context) {
     final supported = range.$2 > range.$1;
     return Row(children: [
-      SizedBox(width: 72, child: Text(label)),
+      SizedBox(
+        width: 72,
+        child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(label, maxLines: 1)),
+      ),
       Expanded(
         child: Slider(
           value: supported ? value.clamp(range.$1, range.$2) : 0,

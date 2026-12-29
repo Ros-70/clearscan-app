@@ -95,6 +95,10 @@ class PageScanner {
     );
   }
 
+  /// Where the page is in a photo, or null if there is no clear page.
+  Future<List<Offset>?> findEdges(String photo) async =>
+      _toCorners(await _channel.invokeMethod<Object>('findEdges', {'photo': photo}));
+
   /// Cuts the page out again with corners chosen by hand.
   Future<String> crop(String photo, List<Offset> corners) async => (await _channel.invokeMethod<String>('crop', {
         'photo': photo,
@@ -147,19 +151,15 @@ class Contacts {
   Future<void> add(CardFields fields) => _channel.invokeMethod<void>('add', fields.toMap());
 }
 
-/// The bundled cursive-handwriting model (see HandwritingRecognizer.kt).
+/// The bundled handwriting reader (see HandwritingReader.kt).
 class HandwritingModel {
   static const _channel = MethodChannel('com.skeptonic.clearscan/handwriting');
 
-  Future<String> recognizeLine(String imagePath, Rect box) async =>
-      await _channel.invokeMethod<String>('recognizeLine', {
-        'path': imagePath,
-        'left': box.left.round(),
-        'top': box.top.round(),
-        'right': box.right.round(),
-        'bottom': box.bottom.round(),
-      }) ??
-      '';
+  /// Finds the lines of writing on a page. Returns how many there are.
+  Future<int> open(String imagePath) async => (await _channel.invokeMethod<int>('open', {'path': imagePath}))!;
+
+  /// Reads one line of the open page.
+  Future<String> readLine(int index) async => (await _channel.invokeMethod<String>('readLine', {'index': index}))!;
 
   /// Frees the model's memory.
   Future<void> release() => _channel.invokeMethod<void>('release');

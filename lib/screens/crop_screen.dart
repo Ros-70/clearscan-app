@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/native.dart';
+import '../widgets/common.dart';
 import 'new_scan.dart';
 
 /// Shows the original photo with the page's outline, to confirm or correct.
@@ -22,11 +23,12 @@ class CropScreen extends StatefulWidget {
 
 const _wholePhoto = [Offset(0, 0), Offset(1, 0), Offset(1, 1), Offset(0, 1)];
 
+List<Offset> _inside(List<Offset> corners) =>
+    [for (final c in corners) Offset(c.dx.clamp(0, 1), c.dy.clamp(0, 1))];
+
 class _CropScreenState extends State<CropScreen> {
-  late final List<Offset> _found = [
-    for (final c in widget.page.corners ?? _wholePhoto) Offset(c.dx.clamp(0, 1), c.dy.clamp(0, 1)),
-  ];
-  late List<Offset> _corners = [..._found];
+  late List<Offset> _corners = _inside(widget.page.corners ?? _wholePhoto);
+  List<Offset>? _detected;
   ui.Image? _photo;
   int? _dragging;
   bool _failed = false;
@@ -62,6 +64,17 @@ class _CropScreenState extends State<CropScreen> {
     return true;
   }
 
+  /// Goes back to the edges ClearScan finds by itself, whatever was applied before.
+  Future<void> _detect() async {
+    final found = _detected ??= await withProgress(context, 'Finding the edges…', () async => await PageScanner().findEdges(widget.page.photo!) ?? const []);
+    if (!mounted || found == null) return;
+    if (found.isEmpty) {
+      showMessage(context, 'No clear edges found. Drag the corners into place.');
+    } else {
+      setState(() => _corners = _inside(found));
+    }
+  }
+
   Future<void> _apply() async {
     final path = await withProgress(context, 'Cropping…', () => PageScanner().crop(widget.page.photo!, _corners));
     if (path != null && mounted) {
@@ -73,10 +86,6 @@ class _CropScreenState extends State<CropScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: Text(widget.title),
-          actions: [
-            TextButton(onPressed: () => setState(() => _corners = [..._wholePhoto]), child: const Text('Whole photo')),
-            const SizedBox(width: 4),
-          ],
         ),
         body: Column(children: [
           if (widget.note != null)
@@ -100,9 +109,25 @@ class _CropScreenState extends State<CropScreen> {
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: FilledButton(onPressed: _photo != null && _isPage ? _apply : null, child: const Text('Apply')),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Expanded(child: _preset(Icons.document_scanner_outlined, 'Page edges', _detect)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _preset(Icons.crop_free, 'Whole photo', () => setState(() => _corners = [..._wholePhoto])),
+                ),
+              ]),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: _photo != null && _isPage ? _apply : null, child: const Text('Apply')),
+            ]),
           ),
         ),
+      );
+
+  Widget _preset(IconData icon, String label, VoidCallback onPressed) => OutlinedButton.icon(
+        onPressed: _photo == null ? null : onPressed,
+        icon: Icon(icon, size: 20),
+        label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
       );
 
   Widget _editor(ui.Image photo) => AspectRatio(

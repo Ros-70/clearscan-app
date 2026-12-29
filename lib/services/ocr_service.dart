@@ -1,10 +1,5 @@
-import 'dart:io';
-
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
-import 'line_finder.dart';
 import 'native.dart';
 
 enum OcrEngine {
@@ -18,7 +13,7 @@ enum OcrEngine {
 typedef OcrProgress = void Function(double fraction);
 
 /// Text recognition that runs entirely on the phone: ML Kit for print, and
-/// for handwriting our own line finder plus the TrOCR model.
+/// for handwriting our own reader (see HandwritingReader.kt).
 class OcrService {
   Future<String> recognize(List<String> pages, OcrEngine engine, {OcrProgress? onProgress}) async {
     final read = switch (engine) { OcrEngine.printed => _printed, OcrEngine.handwriting => _handwriting };
@@ -46,19 +41,13 @@ class OcrService {
   }
 
   Future<String> _handwriting(String page, OcrProgress report) async {
-    final found = await findLines(await File(page).readAsBytes());
-    if (found == null) throw const FileSystemException('This picture could not be read');
-    final levelled = File(p.join((await getTemporaryDirectory()).path, 'levelled.jpg'));
-    await levelled.writeAsBytes(found.levelled);
-    try {
-      final lines = <String>[];
-      for (final (i, box) in found.lines.indexed) {
-        lines.add(await HandwritingModel().recognizeLine(levelled.path, box));
-        report((i + 1) / found.lines.length);
-      }
-      return lines.where((l) => l.isNotEmpty).join('\n');
-    } finally {
-      await levelled.delete();
+    final model = HandwritingModel();
+    final count = await model.open(page);
+    final lines = <String>[];
+    for (var i = 0; i < count; i++) {
+      lines.add(await model.readLine(i));
+      report((i + 1) / count);
     }
+    return lines.where((l) => l.isNotEmpty).join('\n');
   }
 }

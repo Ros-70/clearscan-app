@@ -1,11 +1,13 @@
 package com.skeptonic.clearscan
 
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -338,6 +340,115 @@ object PageGeometry {
         return FoundPage(DoubleArray(8) { if (it % 2 == 0) corners[it / 2].x / w else corners[it / 2].y / h }, found.confidence)
     }
 
+    /**
+     * Moves each side in to where the table really stops showing, so no thin
+     * strip of it is left around the page. Never takes more than about 2%.
+     */
+    fun trim(found: FoundPage, picture: Pixels): FoundPage {
+        val w = picture.width
+        val h = picture.height
+        val quad = List(4) { P(found.corners[it * 2] * w, found.corners[it * 2 + 1] * h) }
+        val centre = quad.reduce(P::plus) * 0.25
+        val short = (0 until 4).minOf { (quad[it] - quad[(it + 1) % 4]).length() }
+        val lines = List(4) { side ->
+            val a = quad[side]
+            val b = quad[(side + 1) % 4]
+            var inward = (b - a).unit().normal()
+            if (inward.dot(centre - a) < 0) inward = inward * -1.0
+            // Each half of the side is measured on its own, as strips are often wedges.
+            val near = tableDepth(picture, a, b, inward, short, 0.07, 0.5)
+            val far = tableDepth(picture, a, b, inward, short, 0.5, 0.93)
+            val slope = (far - near) / 0.43
+            val atStart = (near - slope * 0.285).coerceIn(0.0, MAX_TRIM) + SAFETY
+            val atEnd = (far + slope * 0.285).coerceIn(0.0, MAX_TRIM) + SAFETY
+            val start = a + inward * (atStart * short)
+            Line(start, b + inward * (atEnd * short) - start)
+        }
+        val corners = List(4) {
+            val crossing = intersect(lines[(it + 3) % 4], lines[it])
+            if (crossing == null || (crossing - quad[it]).length() > 0.06 * short) quad[it] else crossing
+        }
+        return FoundPage(DoubleArray(8) { if (it % 2 == 0) corners[it / 2].x / w else corners[it / 2].y / h }, found.confidence)
+    }
+
+    /** How far the table reaches in past a side, as a share of the page's short side. */
+    private fun tableDepth(picture: Pixels, a: P, b: P, inward: P, short: Double, from: Double, to: Double): Double {
+        val depths = ArrayList<Double>()
+        for (s in 0 until SAMPLES) {
+            val p = a + (b - a) * (from + (to - from) * s / (SAMPLES - 1))
+            if (!inPicture(p - inward * (OUTSIDE * short), picture.width, picture.height)) continue
+            val table = average(picture, p, inward, short, -OUTSIDE, -OUTSIDE / 2)
+            val page = average(picture, p, inward, short, MAX_TRIM, MAX_TRIM * 1.6)
+            val contrast = FloatArray(3) { page[it] - table[it] }
+            val strength = contrast.sumOf { (it * it).toDouble() }
+            if (strength < MIN_CONTRAST * MIN_CONTRAST) continue
+            var depth = MAX_TRIM
+            while (depth > -OUTSIDE / 2) {
+                val q = p + inward * (depth * short)
+                val likePage = (0 until 3).sumOf { ((sample(picture, q, it) - table[it]) * contrast[it]).toDouble() } / strength
+                if (likePage < 0.6) break
+                depth -= 0.001
+            }
+            depths += depth
+        }
+        if (depths.size < SAMPLES * 0.4) return 0.0
+        depths.sort()
+        return depths[(depths.size * 0.8).toInt()]
+    }
+
+    private fun average(picture: Pixels, p: P, inward: P, short: Double, from: Double, to: Double): FloatArray {
+        val sum = FloatArray(3)
+        for (i in 0 until 8) {
+            val q = p + inward * ((from + (to - from) * i / 7) * short)
+            for (c in 0 until 3) sum[c] += sample(picture, q, c) / 8
+        }
+        return sum
+    }
+
+    /** A card's rounded corners, in shares of its short side: [inset] is how much of the curve the crop has already cut off. */
+    class Rounding(val radius: Double, val inset: Double)
+
+    /** Finds the rounded corners of a flat [card], or null if they are square. */
+    fun roundedCorners(card: Pixels): Rounding? {
+        val short = min(card.width, card.height).toDouble()
+        if (max(card.width, card.height) / short !in CARD_SHAPES) return null
+        val right = card.width - 1.0
+        val bottom = card.height - 1.0
+        val corners = listOf(P(0.0, 0.0) to P(1.0, 1.0), P(right, 0.0) to P(-1.0, 1.0), P(right, bottom) to P(-1.0, -1.0), P(0.0, bottom) to P(1.0, -1.0))
+        val gap = max(1.2, short * 0.006)
+        var best: Rounding? = null
+        var bestVotes = 0.0
+        for (r in 6..20) for (i in 0..4) {
+            val radius = r * 0.005
+            val inset = i * 0.004
+            // The curve must still be visible inside the picture.
+            if ((radius - inset) * sqrt(2.0) - radius < 0.004) continue
+            var votes = 0.0
+            var agreeing = 0
+            for ((tip, way) in corners) {
+                val middle = tip + way * ((radius - inset) * short)
+                fun ring(distance: Double) = List(9) {
+                    val angle = Math.toRadians(30.0 + 30.0 * it / 8)
+                    val x = middle.x - way.x * cos(angle) * distance
+                    val y = middle.y - way.y * sin(angle) * distance
+                    val q = P(x.coerceIn(0.0, card.width - 2.0), y.coerceIn(0.0, card.height - 2.0))
+                    FloatArray(3) { c -> sample(card, q, c) }
+                }
+                val outside = ring(radius * short + gap)
+                val inside = ring(radius * short - gap)
+                // The change has to be there all along the curve, not just at one spot.
+                val steps = List(9) { n -> (0 until 3).sumOf { c -> abs(outside[n][c] - inside[n][c]).toDouble() } }.sorted()
+                if (steps[2] > 45) agreeing++
+                votes += min(steps[2], 250.0)
+            }
+            if (agreeing >= 3 && votes > bestVotes) {
+                bestVotes = votes
+                best = Rounding(radius, inset)
+            }
+        }
+        return best
+    }
+
     private fun inPicture(p: P, w: Int, h: Int) = p.x > 2 && p.y > 2 && p.x < w - 3 && p.y < h - 3
 
     private fun difference(picture: Pixels, a: P, b: P): Float {
@@ -392,6 +503,15 @@ object PageGeometry {
     }
 
     private const val SAMPLES = 48
+
+    // Shares of the page's short side.
+    private const val MAX_TRIM = 0.018
+    private const val OUTSIDE = 0.03
+    private const val SAFETY = 0.002
+    private const val MIN_CONTRAST = 40f
+
+    // Long side over short: bank and business cards, but no paper sizes.
+    private val CARD_SHAPES = 1.5..1.95
 
     /** Typical main camera: about 26 mm on a 36 mm wide frame. */
     private const val LENS = 0.72

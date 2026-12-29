@@ -47,7 +47,7 @@ class PageFinder(context: Context) : AutoCloseable {
         } else {
             first
         }
-        return PageGeometry.sharpen(best, picture)
+        return PageGeometry.trim(PageGeometry.sharpen(best, picture), picture)
     }
 
     /** left, top, right, bottom, each 0..1. */
@@ -145,30 +145,6 @@ class PageFinder(context: Context) : AutoCloseable {
         return out
     }
 
-    private fun pixelsOf(photo: Bitmap, longSide: Int): Pixels {
-        var current = photo
-        while (true) {
-            val scale = min(1.0, longSide.toDouble() / max(current.width, current.height))
-            // Halve step by step, so fine edges average out instead of aliasing.
-            val step = max(scale, 0.5)
-            if (step == 1.0) break
-            val next = Bitmap.createScaledBitmap(
-                current, max(1, Math.round(current.width * step).toInt()), max(1, Math.round(current.height * step).toInt()), true,
-            )
-            if (current !== photo) current.recycle()
-            current = next
-        }
-        val argb = IntArray(current.width * current.height)
-        current.getPixels(argb, 0, current.width, 0, 0, current.width, current.height)
-        val rgb = FloatArray(argb.size * 3)
-        for (i in argb.indices) {
-            rgb[i * 3] = ((argb[i] shr 16) and 0xff).toFloat()
-            rgb[i * 3 + 1] = ((argb[i] shr 8) and 0xff).toFloat()
-            rgb[i * 3 + 2] = (argb[i] and 0xff).toFloat()
-        }
-        return Pixels(current.width, current.height, rgb).also { if (current !== photo) current.recycle() }
-    }
-
     override fun close() = session.close()
 
     companion object {
@@ -178,6 +154,30 @@ class PageFinder(context: Context) : AutoCloseable {
         private const val OUT_H = 160
         private const val DETAIL = 1100
         private val WHOLE = Region(0.0, 0.0, 1.0, 1.0)
+
+        fun pixelsOf(photo: Bitmap, longSide: Int): Pixels {
+            var current = photo
+            while (true) {
+                val scale = min(1.0, longSide.toDouble() / max(current.width, current.height))
+                // Halve step by step, so fine edges average out instead of aliasing.
+                val step = max(scale, 0.5)
+                if (step == 1.0) break
+                val next = Bitmap.createScaledBitmap(
+                    current, max(1, Math.round(current.width * step).toInt()), max(1, Math.round(current.height * step).toInt()), true,
+                )
+                if (current !== photo) current.recycle()
+                current = next
+            }
+            val argb = IntArray(current.width * current.height)
+            current.getPixels(argb, 0, current.width, 0, 0, current.width, current.height)
+            val rgb = FloatArray(argb.size * 3)
+            for (i in argb.indices) {
+                rgb[i * 3] = ((argb[i] shr 16) and 0xff).toFloat()
+                rgb[i * 3 + 1] = ((argb[i] shr 8) and 0xff).toFloat()
+                rgb[i * 3 + 2] = (argb[i] and 0xff).toFloat()
+            }
+            return Pixels(current.width, current.height, rgb).also { if (current !== photo) current.recycle() }
+        }
 
         fun uprightPixels(rgba: ByteBuffer, stride: Int, width: Int, height: Int, rotation: Int): Pixels {
             val sideways = rotation % 180 != 0

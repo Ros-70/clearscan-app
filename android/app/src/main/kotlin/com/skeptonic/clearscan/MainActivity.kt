@@ -25,7 +25,7 @@ class MainActivity : FlutterActivity() {
 
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
-    private var handwriting: HandwritingRecognizer? = null
+    private var handwriting: HandwritingReader? = null
     private var pages: PageScanner? = null
     private var scannerCamera: ScannerCamera? = null
 
@@ -41,6 +41,7 @@ class MainActivity : FlutterActivity() {
         channel("pages") { call, result ->
             when (call.method) {
                 "scan" -> inBackground(result) { pageScanner().scan(call.argument("photo")!!) }
+                "findEdges" -> inBackground(result) { pageScanner().findEdges(call.argument("photo")!!) }
                 "crop" -> inBackground(result) { pageScanner().crop(call.argument("photo")!!, call.argument("corners")!!) }
                 "pickImages" -> pickImages(result)
                 else -> result.notImplemented()
@@ -59,16 +60,8 @@ class MainActivity : FlutterActivity() {
         }
         channel("handwriting") { call, result ->
             when (call.method) {
-                "recognizeLine" -> inBackground(result) {
-                    val engine = handwriting ?: HandwritingRecognizer(applicationContext).also { handwriting = it }
-                    engine.recognizeLine(
-                        call.argument("path")!!,
-                        call.argument("left")!!,
-                        call.argument("top")!!,
-                        call.argument("right")!!,
-                        call.argument("bottom")!!,
-                    )
-                }
+                "open" -> inBackground(result) { handwritingReader().open(call.argument<String>("path")!!) }
+                "readLine" -> inBackground(result) { handwritingReader().readLine(call.argument("index")!!) }
                 "release" -> inBackground(result) {
                     handwriting?.close()
                     handwriting = null
@@ -78,6 +71,8 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+
+    private fun handwritingReader() = handwriting ?: HandwritingReader(applicationContext).also { handwriting = it }
 
     private fun pageScanner() = pages ?: PageScanner(applicationContext).also { pages = it }
 
